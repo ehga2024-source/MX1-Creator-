@@ -1,0 +1,2451 @@
+(function () {
+  "use strict";
+
+  const CHANNELS = [
+    { ch: 10, name: "CH10 • Drums", role: "drum", defaultProg: 0 },
+    { ch: 9,  name: "CH9 • Perc 2", role: "drum", defaultProg: 0 },
+    { ch: 11, name: "CH11 • Bass", role: "bass", defaultProg: 33 },
+    { ch: 12, name: "CH12 • Guitar", role: "chord", defaultProg: 25 },
+    { ch: 13, name: "CH13 • Chord 2", role: "chord", defaultProg: 0 },
+    { ch: 14, name: "CH14 • Pad", role: "pad", defaultProg: 48 },
+    { ch: 15, name: "CH15 • Phrase 1", role: "phrase", defaultProg: 56 },
+    { ch: 16, name: "CH16 • Phrase 2", role: "phrase", defaultProg: 21 }
+  ];
+
+  const SECTIONS = ["INTRO A", "MAIN A", "MAIN B", "FILL A", "BREAK", "ENDING A"];
+  const LIVE_PREVIEW_CHORDS = [
+    "C", "Cm", "C7", "Cmaj7", "Cm7", "Csus4", "Cdim", "Caug", "C/E",
+    "Db", "Dbm", "Db7", "D", "Dm", "D7", "Dm7",
+    "Eb", "Ebm", "Eb7", "E", "Em", "E7", "Em7",
+    "F", "Fm", "F7", "Fmaj7", "Fm7",
+    "F#", "F#m", "Gb", "Gbm", "G", "Gm", "G7", "Gsus4", "G/B",
+    "Ab", "Abm", "Ab7", "A", "Am", "A7", "Am7",
+    "Bb", "Bbm", "Bb7", "B", "Bm", "B7", "Bm7b5"
+  ];
+
+  const GM_VOICES = [
+    { prog: 0, name: "000 • Grand Piano" },
+    { prog: 4, name: "004 • Electric Piano 1" },
+    { prog: 5, name: "005 • Electric Piano 2" },
+    { prog: 16, name: "016 • Drawbar Organ" },
+    { prog: 19, name: "019 • Church Organ" },
+    { prog: 21, name: "021 • Accordion" },
+    { prog: 24, name: "024 • Acoustic Guitar (Nylon)" },
+    { prog: 25, name: "025 • Acoustic Guitar (Steel)" },
+    { prog: 26, name: "026 • Electric Guitar (Jazz)" },
+    { prog: 27, name: "027 • Electric Guitar (Clean)" },
+    { prog: 33, name: "033 • Finger Bass" },
+    { prog: 34, name: "034 • Pick Bass" },
+    { prog: 35, name: "035 • Fretless Bass" },
+    { prog: 38, name: "038 • Synth Bass 1" },
+    { prog: 40, name: "040 • Violin" },
+    { prog: 48, name: "048 • String Ensemble 1" },
+    { prog: 52, name: "052 • Choir Aahs" },
+    { prog: 56, name: "056 • Trumpet" },
+    { prog: 61, name: "061 • Brass Section" },
+    { prog: 65, name: "065 • Alto Sax" },
+    { prog: 66, name: "066 • Tenor Sax" },
+    { prog: 73, name: "073 • Flute" },
+    { prog: 80, name: "080 • Lead 1 (Square)" },
+    { prog: 81, name: "081 • Lead 2 (Sawtooth)" },
+    { prog: 88, name: "088 • Pad 1 (New Age)" },
+    { prog: 89, name: "089 • Pad 2 (Warm)" }
+  ];
+
+  const DRUM_PADS = [
+    { note: 36, label: "Kick 1 (36)", group: "bombo" },
+    { note: 35, label: "Kick 2 (35)", group: "bombo" },
+    { note: 38, label: "Snare (38)", group: "caja" },
+    { note: 40, label: "Snare Rim (40)", group: "caja" },
+    { note: 37, label: "Side Stick (37)", group: "caja" },
+    { note: 42, label: "Closed HH (42)", group: "hh" },
+    { note: 44, label: "Pedal HH (44)", group: "hh" },
+    { note: 46, label: "Open HH (46)", group: "hh" },
+    { note: 45, label: "Low Tom (45)", group: "toms" },
+    { note: 47, label: "Mid Tom (47)", group: "toms" },
+    { note: 50, label: "High Tom (50)", group: "toms" },
+    { note: 49, label: "Crash 1 (49)", group: "perc" },
+    { note: 57, label: "Crash 2 (57)", group: "perc" },
+    { note: 51, label: "Ride 1 (51)", group: "perc" },
+    { note: 39, label: "Clap (39)", group: "perc" },
+    { note: 56, label: "Cowbell (56)", group: "perc" }
+  ];
+
+  const DRUM_GROUPS = [
+    { id: "bombo", label: "Bombo", notes: [36, 35] },
+    { id: "caja",  label: "Caja",  notes: [38, 40, 37] },
+    { id: "hh",    label: "Hi-Hat", notes: [42, 44, 46] },
+    { id: "toms",  label: "Toms",  notes: [45, 47, 50] },
+    { id: "perc",  label: "Platos/Perc", notes: [49, 57, 51, 39, 56] }
+  ];
+
+  const NOTE_NAMES_SHARP = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+  const NOTE_NAMES_FLAT  = ["C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"];
+  const BLACK_SEMIS = new Set([1, 3, 6, 8, 10]);
+  const NOTE_CLASS_SLUGS = {
+    0: "c", 1: "cs", 2: "d", 3: "ds", 4: "e", 5: "f",
+    6: "fs", 7: "g", 8: "gs", 9: "a", 10: "as", 11: "b"
+  };
+
+  const QUANTIZE_OPTIONS = [
+    { value: "free", label: "FREE (OFF)", stepSize: 0 },
+    { value: "0.5", label: "1/32 (0.5)", stepSize: 0.5 },
+    { value: "1", label: "1/16 (1)", stepSize: 1 },
+    { value: "2", label: "1/8 (2)", stepSize: 2 },
+    { value: "4", label: "1/4 (4)", stepSize: 4 }
+  ];
+
+  const KBD_2OCT_NOTES = Array.from({ length: 24 }, (_, idx) => {
+    const midi = 48 + idx;
+    const semi = midi % 12;
+    const isBlack = BLACK_SEMIS.has(semi);
+    return { midi, semi, isBlack, label: `${NOTE_NAMES_SHARP[semi]}${Math.floor(midi / 12) - 1}` };
+  });
+
+  const DB_NAME = "MX1StyleCreatorDB";
+  const DB_VERSION = 2;
+  const STORE_BACKUPS = "styleBackups";
+  const STORE_MEDIA = "styleMediaAssets";
+  const STORE_PACKS = "expansionPacks";
+  const FX_STORAGE_KEY = "MX1CreatorFx_v1";
+  const MX1_BUNDLE_FORMAT = "mx1-bundle-v1";
+
+  const DEFAULT_FX = Object.freeze({
+    volume: 1.0,
+    attack: 0.005,
+    release: 0.14,
+    cutTail: false,
+    chorus: 0.0,
+    comp: 0.45,
+    eq: 0,
+    delay: 0.0,
+    delayTime: 0.28,
+    delayFeedback: 0.35,
+    echo: 0.0,
+    reverb: 0.0
+  });
+
+  const DEFAULT_WAV_FX = Object.freeze({
+    enabled: true,
+    eqLow: 0,
+    eqMid: 0,
+    eqHigh: 0,
+    attack: 0.006,
+    release: 0.14,
+    delay: 0,
+    delayTime: 0.28,
+    delayFeedback: 0.35,
+    echo: 0,
+    reverb: 0,
+    bassDrive: 0,
+    bassSub: 0,
+    bassComp: 0.35,
+    gtrDrive: 0,
+    gtrTone: 0,
+    gtrChorus: 0
+  });
+
+  const TIME_FX_KEYS = new Set(["attack", "release", "delay", "echo", "reverb"]);
+
+  function clampNum(val, min, max, fallback) {
+    const n = Number(val);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.max(min, Math.min(max, n));
+  }
+
+  function midiToNoteLabel(midi, useFlats = false) {
+    const m = clampNum(midi, 0, 127, 60);
+    const names = useFlats ? NOTE_NAMES_FLAT : NOTE_NAMES_SHARP;
+    return `${names[m % 12]}${Math.floor(m / 12) - 1}`;
+  }
+
+  const MELODIC_NOTES = Array.from({ length: 84 - 36 + 1 }, (_, idx) => {
+    const note = 36 + idx;
+    return { note, label: midiToNoteLabel(note) };
+  });
+
+  function parseEv(raw) {
+    if (raw && typeof raw === "object") {
+      return {
+        note: Number(raw.note ?? 60),
+        vel: Math.max(1, Math.min(127, Math.round(clampNum(raw.vel ?? raw.velocity, 1, 127, 100)))),
+        gateSteps: clampNum(raw.gateSteps ?? raw.gate, 0.25, 32, 1),
+        offset: clampNum(raw.offset ?? 0, 0, 0.99, 0)
+      };
+    }
+    return { note: Number(raw), vel: 100, gateSteps: 1, offset: 0 };
+  }
+
+  function getQuantizeStepSize(quantizeKey) {
+    if (String(quantizeKey) === "free") return 0;
+    const found = QUANTIZE_OPTIONS.find((q) => q.value === String(quantizeKey));
+    if (found) return found.stepSize;
+    const num = Number(quantizeKey);
+    return Number.isFinite(num) && num > 0 ? num : 1;
+  }
+
+  function openCreatorDB() {
+    return new Promise((resolve, reject) => {
+      if (!window.indexedDB) return reject(new Error("IndexedDB no disponible"));
+      const req = indexedDB.open(DB_NAME, DB_VERSION);
+      req.onupgradeneeded = (e) => {
+        const db = e.target.result;
+        if (!db.objectStoreNames.contains(STORE_BACKUPS)) {
+          db.createObjectStore(STORE_BACKUPS, { keyPath: "id" });
+        }
+        if (!db.objectStoreNames.contains(STORE_MEDIA)) {
+          db.createObjectStore(STORE_MEDIA, { keyPath: "hash" });
+        }
+        if (!db.objectStoreNames.contains(STORE_PACKS)) {
+          db.createObjectStore(STORE_PACKS, { keyPath: "packId" });
+        }
+      };
+      req.onblocked = () => reject(new Error("IndexedDB bloqueada"));
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error || new Error("Error abriendo IndexedDB"));
+    });
+  }
+
+  function idbOp(storeName, mode, fn) {
+    return openCreatorDB().then((db) => new Promise((resolve, reject) => {
+      const tx = db.transaction(storeName, mode);
+      const store = tx.objectStore(storeName);
+      let req;
+      try {
+        req = fn(store);
+      } catch (err) {
+        reject(err);
+        return;
+      }
+      tx.oncomplete = () => resolve(req ? req.result : true);
+      tx.onerror = () => reject(tx.error || new Error("Error en IndexedDB"));
+      tx.onabort = () => reject(tx.error || new Error("Transacción abortada"));
+    }));
+  }
+
+  const idbPut = (store, val) => idbOp(store, "readwrite", (s) => s.put(val));
+  const idbGet = (store, key) => idbOp(store, "readonly", (s) => s.get(key));
+  const idbGetAll = (store) => idbOp(store, "readonly", (s) => s.getAll());
+  const idbDelete = (store, key) => idbOp(store, "readwrite", (s) => s.delete(key));
+
+  async function sha256Hex(buffer) {
+    if (window.crypto?.subtle) {
+      const digest = await window.crypto.subtle.digest("SHA-256", buffer);
+      return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, "0")).join("");
+    }
+    const bytes = new Uint8Array(buffer);
+    let h = 2166136261 >>> 0;
+    for (let i = 0; i < bytes.length; i++) {
+      h ^= bytes[i];
+      h = Math.imul(h, 16777619);
+    }
+    return `fnv_${(h >>> 0).toString(16)}_${bytes.length}`;
+  }
+
+  function arrayBufferToBase64(buf) {
+    const bytes = new Uint8Array(buf);
+    let bin = "";
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) {
+      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+    }
+    return btoa(bin);
+  }
+
+  function base64ToBlob(base64, mime = "audio/wav") {
+    const bin = atob(base64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new Blob([bytes], { type: mime || "audio/wav" });
+  }
+
+  function audioBufferToWavBlob(audioBuffer) {
+    if (!audioBuffer) return null;
+    const numChannels = audioBuffer.numberOfChannels || 1;
+    const sampleRate = audioBuffer.sampleRate || 44100;
+    const length = audioBuffer.length || 0;
+    const bytesPerSample = 2;
+    const blockAlign = numChannels * bytesPerSample;
+    const dataSize = length * blockAlign;
+    const buffer = new ArrayBuffer(44 + dataSize);
+    const view = new DataView(buffer);
+
+    const writeStr = (offset, str) => {
+      for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i));
+    };
+
+    writeStr(0, "RIFF");
+    view.setUint32(4, 36 + dataSize, true);
+    writeStr(8, "WAVE");
+    writeStr(12, "fmt ");
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, numChannels, true);
+    view.setUint32(24, sampleRate, true);
+    view.setUint32(28, sampleRate * blockAlign, true);
+    view.setUint16(32, blockAlign, true);
+    view.setUint16(34, 16, true);
+    writeStr(36, "data");
+    view.setUint32(40, dataSize, true);
+
+    let offset = 44;
+    for (let i = 0; i < length; i++) {
+      for (let ch = 0; ch < numChannels; ch++) {
+        const sample = Math.max(-1, Math.min(1, audioBuffer.getChannelData(ch)[i] || 0));
+        view.setInt16(offset, sample < 0 ? sample * 0x8000 : sample * 0x7FFF, true);
+        offset += 2;
+      }
+    }
+    return new Blob([buffer], { type: "audio/wav" });
+  }
+
+  function normalizeRackNote(rawNote) {
+    if (rawNote === undefined || rawNote === null || rawNote === "" || rawNote === "null") {
+      return null;
+    }
+    const n = Number(rawNote);
+    return Number.isFinite(n) ? n : null;
+  }
+
+  async function extractEntryBlob(entry) {
+    if (!entry) return null;
+    if (entry.blob instanceof Blob) return { blob: entry.blob, name: entry.name };
+    if (entry.file instanceof Blob) return { blob: entry.file, name: entry.file.name || entry.name };
+    if (entry.arrayBuffer instanceof ArrayBuffer) {
+      return { blob: new Blob([entry.arrayBuffer], { type: entry.mime || "audio/wav" }), name: entry.name };
+    }
+    if (entry.data instanceof Blob) return { blob: entry.data, name: entry.name };
+    if (entry.data instanceof ArrayBuffer) {
+      return { blob: new Blob([entry.data], { type: entry.mime || "audio/wav" }), name: entry.name };
+    }
+    if (ArrayBuffer.isView(entry.data)) {
+      return { blob: new Blob([entry.data], { type: entry.mime || "audio/wav" }), name: entry.name };
+    }
+    const audioBuf = entry.audioBuffer || entry.buffer;
+    if (audioBuf && typeof audioBuf.getChannelData === "function") {
+      return { blob: audioBufferToWavBlob(audioBuf), name: entry.name };
+    }
+    return null;
+  }
+
+  async function exportRackAssetsFallback(rack) {
+    if (!rack) return [];
+    const results = [];
+    const seen = new Set();
+
+    const pushEntry = async (rawCh, rawNote, entry) => {
+      const ch = Number(rawCh);
+      if (!Number.isFinite(ch) || !entry) return;
+      const note = normalizeRackNote(rawNote);
+      const key = `${ch}:${note ?? "null"}`;
+      if (seen.has(key)) return;
+      const extracted = await extractEntryBlob(entry);
+      if (!extracted?.blob) return;
+      seen.add(key);
+      const params = typeof rack.getParams === "function" ? rack.getParams(ch, note) : (entry.params || null);
+      results.push({
+        channel: ch,
+        note,
+        name: extracted.name || entry.name || `ch${ch}${note != null ? `_n${note}` : ""}.wav`,
+        mime: extracted.blob.type || entry.mime || "audio/wav",
+        blob: extracted.blob,
+        params
+      });
+    };
+
+    const pools = [rack.samples, rack.slots, rack.wavMap, rack.buffers, rack.entries];
+    for (const pool of pools) {
+      if (!pool) continue;
+      if (pool instanceof Map) {
+        for (const [key, entry] of pool.entries()) {
+          const [chStr, noteStr] = String(key).split(":");
+          await pushEntry(entry?.channel ?? chStr, entry?.note !== undefined ? entry.note : noteStr, entry);
+        }
+      } else if (typeof pool === "object") {
+        for (const [key, entry] of Object.entries(pool)) {
+          const [chStr, noteStr] = String(key).split(":");
+          await pushEntry(entry?.channel ?? chStr, entry?.note !== undefined ? entry.note : noteStr, entry);
+        }
+      }
+    }
+
+    if (rack.drumPads && typeof rack.drumPads === "object") {
+      for (const [padKey, entry] of Object.entries(rack.drumPads)) {
+        await pushEntry(entry?.channel ?? 10, entry?.note ?? padKey, entry);
+      }
+    }
+
+    return results;
+  }
+
+  class StyleCreatorApp {
+    constructor(opts = {}) {
+      this.sty = opts.sty || null;
+      this.audio = opts.audio || null;
+      this.onChange = typeof opts.onChange === "function" ? opts.onChange : () => {};
+      this.onTogglePlay = typeof opts.onTogglePlay === "function" ? opts.onTogglePlay : null;
+      this.isPlayingGetter = typeof opts.isPlayingGetter === "function" ? opts.isPlayingGetter : null;
+
+      this.selectedChannel = 11;
+      this.selectedBar = 0;
+      this.previewChord = this.sty?.currentChord || "C";
+      this.activeStep = -1;
+      this.isOpen = false;
+      this.isRecordingLive = false;
+
+      this.sectionsOpen = false;
+      this.fadersOpen = false;
+      this.drumMixOpen = false;
+      this.wavPanelOpen = false;
+
+      this.acompKbdEnabled = true;
+      this.acompEnabled = true;
+      this.editAcompEnabled = false;
+      this.acompChordMode = "major";
+      this.useFlats = false;
+      this.pressedKbdNotes = new Set();
+      this.activeChordKeys = new Set();
+
+      this.loopBufferSource = null;
+      this.loopAudioBuffer = null;
+      this.loopName = "";
+      this.loopWavBlob = null;
+
+      this.stepEditVel = 100;
+      this.stepEditGateSteps = 1.45;
+      this.quantizeSteps = "1";
+      this.selectedStepForInspect = null;
+
+      this.mutedChannels = new Set();
+      this.soloChannels = new Set();
+      this._fallbackRules = {};
+
+      this.channelFx = {};
+      CHANNELS.forEach((c) => {
+        this.channelFx[c.ch] = { ...DEFAULT_FX };
+      });
+
+      this.drumNoteVolumes = {};
+      DRUM_PADS.forEach((p) => {
+        this.drumNoteVolumes[p.note] = 1.0;
+      });
+
+      this._loadFxState();
+
+      this.savedStyles = [];
+      this.installedPacks = [];
+      this.lastExpansionInfo = null;
+      this.selectedDrumPadNote = 36;
+      this.statusMessage = "MX1 Style Creator listo (.MX1.JSON expansión).";
+      this._boundKeyDown = (e) => this._handleKeyDown(e);
+      this._downloadTimers = new Set();
+      this._initPersistence();
+    }
+
+    _isFreeQuantizeActive() {
+      return String(this.quantizeSteps) === "free";
+    }
+
+    _setEventOffset(sec, ch, stepIdx, note, offsetVal) {
+      const stepsArr = this._getStepsArray(ch, sec);
+      const list = Array.isArray(stepsArr[stepIdx]) ? stepsArr[stepIdx] : [];
+      const offset = clampNum(offsetVal, 0, 0.99, 0);
+      const idx = list.findIndex((item) => parseEv(item).note === Number(note));
+      if (idx === -1) return;
+      const base = parseEv(list[idx]);
+      const nextEv = { note: base.note, vel: base.vel, gateSteps: base.gateSteps };
+      if (offset > 0.001) nextEv.offset = Number(offset.toFixed(3));
+      list[idx] = nextEv;
+    }
+
+    _noteNameFromMidi(midi, useFlats = this.useFlats) {
+      const semi = ((Number(midi) % 12) + 12) % 12;
+      return useFlats ? NOTE_NAMES_FLAT[semi] : NOTE_NAMES_SHARP[semi];
+    }
+
+    _detectChordFromPressedKeys(fallbackMidi) {
+      const notes = Array.from(this.activeChordKeys).sort((a, b) => a - b);
+      const rootMidi = notes.length ? notes[0] : Number(fallbackMidi);
+      const rootName = this._noteNameFromMidi(rootMidi, this.useFlats);
+
+      if (notes.length >= 2) {
+        const intervals = new Set(notes.slice(1).map((n) => (((n - rootMidi) % 12) + 12) % 12));
+        const hasMinor3 = intervals.has(3);
+        const hasMajor3 = intervals.has(4);
+        const hasMinor7 = intervals.has(10);
+        const hasMajor7 = intervals.has(11);
+
+        if (hasMinor3 && hasMinor7) return `${rootName}m7`;
+        if (hasMinor3) return `${rootName}m`;
+        if (hasMajor3 && hasMajor7) return `${rootName}maj7`;
+        if (hasMajor3 && hasMinor7) return `${rootName}7`;
+        if (hasMajor3) return rootName;
+      }
+
+      const suffix =
+        this.acompChordMode === "minor" ? "m" :
+        this.acompChordMode === "7" ? "7" :
+        this.acompChordMode === "m7" ? "m7" : "";
+      return `${rootName}${suffix}`;
+    }
+
+    _wakeAudio() {
+      const eng = this.audio || null;
+      if (eng && typeof eng.ensureContext === "function") eng.ensureContext(true);
+      return eng;
+    }
+
+    _isDrumChannel(ch = this.selectedChannel) {
+      return Number(ch) === 10 || Number(ch) === 9;
+    }
+
+    _syncAudioAudibilityAndFx(ch = null) {
+      const eng = this.audio;
+      if (!eng) return;
+      const targets = ch !== null ? [Number(ch)] : CHANNELS.map((c) => c.ch);
+      targets.forEach((c) => {
+        eng.setChannelFx?.(c, { ...this.getChannelFx(c), mute: !this.isChannelAudible(c) });
+      });
+      eng.setSoloChannels?.(Array.from(this.soloChannels));
+    }
+
+    isChannelMuted(ch) { return this.mutedChannels.has(Number(ch)); }
+    isChannelSolo(ch) { return this.soloChannels.has(Number(ch)); }
+    isChannelAudible(ch) {
+      const c = Number(ch);
+      if (this.mutedChannels.has(c)) return false;
+      return this.soloChannels.size > 0 ? this.soloChannels.has(c) : true;
+    }
+
+    toggleChannelMute(ch) {
+      const c = Number(ch);
+      if (this.mutedChannels.has(c)) {
+        this.mutedChannels.delete(c);
+        this.statusMessage = `Mute desactivado en CH${c}.`;
+      } else {
+        this.mutedChannels.add(c);
+        this.statusMessage = `CH${c} silenciado (Mute).`;
+      }
+      this._afterChannelStateChange();
+    }
+
+    toggleChannelSolo(ch) {
+      const c = Number(ch);
+      if (this.soloChannels.has(c)) {
+        this.soloChannels.delete(c);
+        this.statusMessage = this.soloChannels.size > 0 ? `Solo quitado de CH${c}.` : "Modo Solo desactivado.";
+      } else {
+        this.soloChannels.add(c);
+        this.statusMessage = `Solo activo en CH${c}.`;
+      }
+      this._afterChannelStateChange();
+    }
+
+    _afterChannelStateChange() {
+      this._syncAudioAudibilityAndFx();
+      this._persistNow();
+      this.onChange();
+      if (this.isOpen) this._preserveScrollRender();
+    }
+
+    _getCurrentSectionBars(sec = null) {
+      if (!this.sty) return 2;
+      const targetSec = sec || this.sty.currentSection || "MAIN A";
+      const raw = this.sty.sectionBars?.[targetSec]
+        ?? (typeof this.sty.getSectionBars === "function" ? this.sty.getSectionBars(targetSec) : 2);
+      return clampNum(raw, 1, 8, 2);
+    }
+
+    _setCurrentSectionBars(targetBars, sec = null) {
+      if (!this.sty) return 2;
+      const targetSec = sec || this.sty.currentSection || "MAIN A";
+      const clampedBars = clampNum(targetBars, 1, 8, 2);
+      const expectedLen = clampedBars * 16;
+
+      if (typeof this.sty.setSectionBars === "function") this.sty.setSectionBars(targetSec, clampedBars);
+      this.sty.sectionBars = { ...(this.sty.sectionBars || {}), [targetSec]: clampedBars };
+      this.sty.patterns = this.sty.patterns || {};
+      this.sty.patterns[targetSec] = this.sty.patterns[targetSec] || {};
+
+      CHANNELS.forEach((c) => {
+        const existing = Array.isArray(this.sty.patterns[targetSec][c.ch]) ? this.sty.patterns[targetSec][c.ch] : [];
+        if (existing.length < expectedLen) {
+          this.sty.patterns[targetSec][c.ch] = existing.concat(Array.from({ length: expectedLen - existing.length }, () => []));
+        } else if (existing.length > expectedLen) {
+          this.sty.patterns[targetSec][c.ch] = existing.slice(0, expectedLen);
+        }
+      });
+
+      if (this.selectedBar >= clampedBars) this.selectedBar = clampedBars - 1;
+      return clampedBars;
+    }
+
+    _preserveScrollRender(fn) {
+      const overlay = this._getOverlay();
+      const sb = overlay.querySelector(".sc-sidebar");
+      const ms = overlay.querySelector(".sc-matrix-scroll");
+      const sbTop = sb ? sb.scrollTop : 0;
+      const msTop = ms ? ms.scrollTop : 0;
+      const msLeft = ms ? ms.scrollLeft : 0;
+
+      if (typeof fn === "function") fn();
+      this.render();
+
+      requestAnimationFrame(() => {
+        const nOverlay = this._getOverlay();
+        const nSb = nOverlay.querySelector(".sc-sidebar");
+        const nMs = nOverlay.querySelector(".sc-matrix-scroll");
+        if (nSb) nSb.scrollTop = sbTop;
+        if (nMs) {
+          nMs.scrollTop = msTop;
+          nMs.scrollLeft = msLeft;
+        }
+      });
+    }
+
+    _saveFxState() {
+      try {
+        if (!window.localStorage) return;
+        window.localStorage.setItem(FX_STORAGE_KEY, JSON.stringify({
+          channelFx: this.channelFx,
+          drumNoteVolumes: this.drumNoteVolumes,
+          mutedChannels: Array.from(this.mutedChannels),
+          soloChannels: Array.from(this.soloChannels)
+        }));
+      } catch (_) {}
+    }
+
+    _loadFxState() {
+      try {
+        const raw = window.localStorage?.getItem(FX_STORAGE_KEY);
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        if (parsed.channelFx && typeof parsed.channelFx === "object") {
+          CHANNELS.forEach((c) => {
+            if (parsed.channelFx[c.ch]) this.channelFx[c.ch] = { ...DEFAULT_FX, ...parsed.channelFx[c.ch] };
+          });
+        }
+        if (parsed.drumNoteVolumes && typeof parsed.drumNoteVolumes === "object") {
+          this.drumNoteVolumes = { ...this.drumNoteVolumes, ...parsed.drumNoteVolumes };
+        }
+        if (Array.isArray(parsed.mutedChannels)) this.mutedChannels = new Set(parsed.mutedChannels.map(Number));
+        if (Array.isArray(parsed.soloChannels)) this.soloChannels = new Set(parsed.soloChannels.map(Number));
+      } catch (_) {}
+    }
+
+    _persistNow() {
+      try {
+        if (this.sty && typeof this.sty.saveDraftToStorage === "function") this.sty.saveDraftToStorage();
+      } catch (_) {}
+      this._saveFxState();
+    }
+
+    getChannelOctave(ch = this.selectedChannel) {
+      return Number(this.sty?.getChannelEditConfig?.(ch)?.octaveShift) || 0;
+    }
+
+    changeChannelOctave(ch = this.selectedChannel, delta = 1) {
+      const c = Number(ch);
+      let nextOct = 0;
+      if (typeof this.sty?.stepChannelOctave === "function") {
+        nextOct = Number(this.sty.stepChannelOctave(c, delta).octaveShift) || 0;
+      } else if (typeof this.sty?.updateChannelEditConfig === "function") {
+        nextOct = clampNum(this.getChannelOctave(c) + Number(delta), -2, 2, 0);
+        this.sty.updateChannelEditConfig(c, { octaveShift: nextOct });
+      }
+      this._persistNow();
+      this.statusMessage = `Octava de CH${c}: ${nextOct >= 0 ? `+${nextOct}` : nextOct}`;
+      this._playChannelPreviewNote(c, 48, this.stepEditVel, this.stepEditGateSteps);
+      this.onChange();
+      if (this.isOpen) this._preserveScrollRender();
+    }
+
+    createNewBlankStyle() {
+      if (!this.sty) return;
+      if (typeof this.sty.createNewStyle === "function") {
+        this.sty.createNewStyle("New MX1 Style", 120, "4/4");
+      } else {
+        this.sty.styleName = "New MX1 Style";
+        this.sty.tempo = 120;
+        this.sty.currentSection = "MAIN A";
+        this.sty.currentChord = "C";
+        const bars = this._getCurrentSectionBars("MAIN A");
+        this.sty.patterns = {
+          "MAIN A": Object.fromEntries(CHANNELS.map((c) => [c.ch, Array.from({ length: bars * 16 }, () => [])]))
+        };
+      }
+      this.audio?.setTempo?.(this.sty.tempo);
+      this.selectedBar = 0;
+      this.selectedStepForInspect = null;
+      this.previewChord = this.sty.currentChord || "C";
+      this._persistNow();
+      this.statusMessage = "Nuevo estilo MX1 vacío creado.";
+      this.onChange();
+      if (this.isOpen) this._preserveScrollRender();
+    }
+
+    getChannelFx(ch = this.selectedChannel) {
+      const c = Number(ch);
+      if (!this.channelFx[c]) this.channelFx[c] = { ...DEFAULT_FX };
+      return this.channelFx[c];
+    }
+
+    setChannelFx(ch, patch = {}, rerender = false) {
+      const c = Number(ch);
+      const cur = this.getChannelFx(c);
+      const next = {
+        volume: patch.volume !== undefined ? clampNum(patch.volume, 0, 1.5, cur.volume) : cur.volume,
+        attack: patch.attack !== undefined ? clampNum(patch.attack, 0, 0.5, cur.attack) : cur.attack,
+        release: patch.release !== undefined ? clampNum(patch.release, 0.01, 1.5, cur.release) : cur.release,
+        cutTail: patch.cutTail !== undefined ? Boolean(patch.cutTail) : cur.cutTail,
+        chorus: patch.chorus !== undefined ? clampNum(patch.chorus, 0, 1, cur.chorus) : cur.chorus,
+        comp: patch.comp !== undefined ? clampNum(patch.comp, 0, 1, cur.comp) : cur.comp,
+        eq: patch.eq !== undefined ? clampNum(patch.eq, -12, 12, cur.eq) : cur.eq,
+        delay: patch.delay !== undefined ? clampNum(patch.delay, 0, 1, cur.delay) : cur.delay,
+        delayTime: patch.delayTime !== undefined ? clampNum(patch.delayTime, 0.05, 0.9, cur.delayTime) : cur.delayTime,
+        delayFeedback: patch.delayFeedback !== undefined ? clampNum(patch.delayFeedback, 0, 0.85, cur.delayFeedback) : cur.delayFeedback,
+        echo: patch.echo !== undefined ? clampNum(patch.echo, 0, 1, cur.echo) : cur.echo,
+        reverb: patch.reverb !== undefined ? clampNum(patch.reverb, 0, 1, cur.reverb) : cur.reverb
+      };
+      this.channelFx[c] = next;
+
+      if (typeof this.sty?.updateChannelEditConfig === "function") {
+        this.sty.updateChannelEditConfig(c, { volume: next.volume });
+      }
+      this._syncAudioAudibilityAndFx(c);
+      this._persistNow();
+      this.onChange();
+      if (rerender && this.isOpen) this._preserveScrollRender();
+    }
+
+    getDrumNoteVolume(note) {
+      const v = this.drumNoteVolumes[Number(note)];
+      return Number.isFinite(v) ? v : 1.0;
+    }
+
+    setDrumNoteVolume(note, vol, rerender = false) {
+      const n = Number(note);
+      const v = clampNum(vol, 0, 1.5, 1.0);
+      this.drumNoteVolumes[n] = v;
+      this.audio?.setDrumPadVolume?.(n, v);
+      this._persistNow();
+      this.onChange();
+      if (rerender && this.isOpen) this._preserveScrollRender();
+    }
+
+    setDrumGroupVolume(groupId, vol, rerender = true) {
+      const grp = DRUM_GROUPS.find((g) => g.id === groupId);
+      if (!grp) return;
+      const v = clampNum(vol, 0, 1.5, 1.0);
+      grp.notes.forEach((n) => {
+        this.drumNoteVolumes[n] = v;
+        this.audio?.setDrumPadVolume?.(n, v);
+      });
+      this._persistNow();
+      this.statusMessage = `Volumen de ${grp.label} ajustado a ${Math.round(v * 100)}%.`;
+      this.onChange();
+      if (rerender && this.isOpen) this._preserveScrollRender();
+    }
+
+    _isPlayingNow() { return this.isPlayingGetter ? Boolean(this.isPlayingGetter()) : false; }
+
+    _handlePlayStopInsideCreator() {
+      this._wakeAudio();
+      if (this.onTogglePlay) this.onTogglePlay();
+      this.statusMessage = this._isPlayingNow() ? "Reproduciendo estilo..." : "Reproducción detenida.";
+      if (this.isOpen) this._preserveScrollRender();
+    }
+
+    _getChannelRuleSafe(ch) {
+      if (typeof this.sty?.getChannelRule === "function") return this.sty.getChannelRule(ch);
+      if (!this._fallbackRules[ch]) {
+        this._fallbackRules[ch] = {
+          ntr: Number(ch) >= 15 ? "melody" : "root",
+          ntt: Number(ch) >= 15 ? "melody" : "chord",
+          followSlashBass: Number(ch) === 11,
+          keepOctaveWindow: true
+        };
+      }
+      return this._fallbackRules[ch];
+    }
+
+    _setChannelRuleSafe(ch, patch) {
+      if (typeof this.sty?.setChannelRule === "function") {
+        const res = this.sty.setChannelRule(ch, patch);
+        this._persistNow();
+        return res;
+      }
+      const next = { ...this._getChannelRuleSafe(ch), ...patch };
+      this._fallbackRules[ch] = next;
+      if (this.sty) this.sty.channelRules = { ...(this.sty.channelRules || {}), ...this._fallbackRules };
+      this._persistNow();
+      return next;
+    }
+
+    _quantizeStepIndex(rawStep, { allowFree = true } = {}) {
+      const sec = this.sty?.currentSection || "MAIN A";
+      const totalSteps = this._getCurrentSectionBars(sec) * 16;
+      const clamped = clampNum(rawStep, 0, totalSteps - 1, 0);
+      if (allowFree && this._isFreeQuantizeActive()) return clamped;
+      const stepSize = getQuantizeStepSize(this.quantizeSteps);
+      if (!stepSize) return clamped;
+      return clampNum(Math.round(clamped / stepSize) * stepSize, 0, totalSteps - 1, 0);
+    }
+
+    _mergeRecordsById(primaryList, secondaryList) {
+      const map = new Map();
+      (Array.isArray(secondaryList) ? secondaryList : []).forEach((item) => {
+        if (item?.id) map.set(item.id, { ...item });
+      });
+      (Array.isArray(primaryList) ? primaryList : []).forEach((item) => {
+        if (!item?.id) return;
+        const prev = map.get(item.id);
+        const newer = !prev || (item.createdAt || 0) >= (prev.createdAt || 0);
+        map.set(item.id, {
+          ...(newer ? prev : item),
+          ...(newer ? item : prev),
+          styleData: (newer ? item.styleData : prev?.styleData) || prev?.styleData || item.styleData
+        });
+      });
+      return Array.from(map.values()).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    }
+
+    async _initPersistence() {
+      try {
+        await this.refreshSavedStyles();
+        await this.refreshInstalledPacks();
+      } catch (_) {
+        this.savedStyles = [];
+        this.installedPacks = [];
+      }
+    }
+
+    async refreshSavedStyles() {
+      const list = await idbGetAll(STORE_BACKUPS).catch(() => []);
+      this.savedStyles = this._mergeRecordsById(list, this.savedStyles);
+      return this.savedStyles;
+    }
+
+    async refreshInstalledPacks() {
+      const packs = await idbGetAll(STORE_PACKS).catch(() => []);
+      this.installedPacks = (Array.isArray(packs) ? packs : []).sort((a, b) => (b.installedAtMs || 0) - (a.installedAtMs || 0));
+      if (this.installedPacks.length) this.lastExpansionInfo = this.installedPacks[0];
+      return this.installedPacks;
+    }
+
+    async deleteSavedStyle(id) {
+      if (!id) return;
+      await idbDelete(STORE_BACKUPS, id).catch(() => {});
+      this.savedStyles = this.savedStyles.filter((item) => item.id !== id);
+      this.statusMessage = "Estilo borrado.";
+      this.onChange();
+      if (this.isOpen) this._preserveScrollRender();
+    }
+
+    async deleteInstalledPack(packId) {
+      if (!packId) return false;
+      const pack = this.installedPacks.find((p) => p.packId === packId);
+
+      if (window.MX1ExpansionLoader?.deletePack) {
+        await window.MX1ExpansionLoader.deletePack(packId, { cleanupUnusedMedia: true });
+      } else {
+        await idbDelete(STORE_PACKS, packId).catch(() => {});
+      }
+
+      await this.refreshInstalledPacks();
+      if (this.lastExpansionInfo?.packId === packId) {
+        this.lastExpansionInfo = this.installedPacks[0] || null;
+      }
+
+      this.statusMessage = `Pack eliminado${pack?.title ? `: ${pack.title}` : ""}.`;
+      this.onChange();
+      if (this.isOpen) this._preserveScrollRender();
+      return true;
+    }
+
+    async _collectWavAssetsFromRack() {
+      if (window.MX1ExpansionLoader?.collectRackWavAssets) {
+        return window.MX1ExpansionLoader.collectRackWavAssets(this.audio);
+      }
+      const rack = this.audio?.wavRack;
+      if (!rack) return [];
+
+      const rawList = typeof rack.exportAssets === "function"
+        ? await rack.exportAssets()
+        : await exportRackAssetsFallback(rack);
+
+      const assets = [];
+      for (const item of Array.isArray(rawList) ? rawList : []) {
+        if (!item) continue;
+        const extracted = await extractEntryBlob(item);
+        if (!extracted?.blob) continue;
+
+        const buf = await extracted.blob.arrayBuffer();
+        const hash = await sha256Hex(buf);
+        const channel = Number(item.channel);
+        const note = normalizeRackNote(item.note);
+        if (!Number.isFinite(channel)) continue;
+
+        const params = rack.getParams?.(channel, note) || item.params || { ...DEFAULT_WAV_FX };
+        assets.push({
+          channel,
+          note,
+          name: extracted.name || item.name || `ch${channel}${note != null ? `_n${note}` : ""}.wav`,
+          mime: extracted.blob.type || item.mime || "audio/wav",
+          size: buf.byteLength,
+          hash,
+          buffer: buf,
+          params
+        });
+      }
+
+      return assets;
+    }
+
+    exportStylePackage() {
+      const base = typeof this.sty?.exportStylePackage === "function"
+        ? this.sty.exportStylePackage()
+        : {
+            format: "mx1-style-v1",
+            exportedAt: new Date().toISOString(),
+            meta: {
+              styleName: this.sty?.styleName || "New MX1 Style",
+              tempo: Number(this.sty?.tempo) || 120,
+              timeSignature: this.sty?.timeSignature || "4/4",
+              currentSection: this.sty?.currentSection || "MAIN A",
+              currentChord: this.sty?.currentChord || "C",
+              activePresetId: this.sty?.activePresetId || null
+            },
+            arrangement: { sectionBars: { ...(this.sty?.sectionBars || {}) } },
+            mixer: {
+              channelPrograms: { ...(this.sty?.channelPrograms || {}) },
+              channelBanks: { ...(this.sty?.channelBanks || {}) },
+              channelEditConfig: JSON.parse(JSON.stringify(this.sty?.channelEditConfig || {})),
+              channelRules: JSON.parse(JSON.stringify(this.sty?.channelRules || {})),
+              channelFx: JSON.parse(JSON.stringify(this.channelFx)),
+              drumNoteVolumes: { ...this.drumNoteVolumes },
+              mutedChannels: Array.from(this.mutedChannels),
+              soloChannels: Array.from(this.soloChannels)
+            },
+            patterns: JSON.parse(JSON.stringify(this.sty?.patterns || {}))
+          };
+
+      const merged = {
+        ...base,
+        format: "mx1-style-v1",
+        exportedAt: new Date().toISOString(),
+        arrangement: { sectionBars: { ...(base.arrangement?.sectionBars || {}) } },
+        mixer: {
+          ...(base.mixer || {}),
+          channelFx: JSON.parse(JSON.stringify(this.channelFx)),
+          drumNoteVolumes: { ...this.drumNoteVolumes },
+          mutedChannels: Array.from(this.mutedChannels),
+          soloChannels: Array.from(this.soloChannels)
+        }
+      };
+
+      delete merged.media;
+      delete merged.customSamples;
+      delete merged.channelSamples;
+      delete merged.ots;
+      delete merged.otsSlots;
+      if (merged.arrangement) delete merged.arrangement.otsState;
+      return merged;
+    }
+
+    async exportMx1ExpansionFile(customStylePkg = null, customLabel = "") {
+      if (!this.sty && !customStylePkg) return null;
+      this._persistNow();
+
+      const stylePkg = customStylePkg || this.exportStylePackage();
+      const title = customLabel || stylePkg?.meta?.styleName || "mx1_style";
+      const creatorState = {
+        channelFx: JSON.parse(JSON.stringify(this.channelFx)),
+        drumNoteVolumes: { ...this.drumNoteVolumes },
+        mutedChannels: Array.from(this.mutedChannels),
+        soloChannels: Array.from(this.soloChannels)
+      };
+
+      if (window.MX1ExpansionLoader?.buildMx1Bundle && window.MX1ExpansionLoader?.downloadMx1JsonFile) {
+        const { safeName, bundle } = await window.MX1ExpansionLoader.buildMx1Bundle({
+          stylePkg,
+          audioEngine: customStylePkg ? null : this.audio,
+          creatorState,
+          loopInfo: (!customStylePkg && this.loopAudioBuffer) ? {
+            blob: this.loopWavBlob,
+            audioBuffer: this.loopAudioBuffer,
+            name: this.loopName,
+            isLooping: Boolean(this.loopBufferSource)
+          } : null,
+          title
+        });
+        const fileName = window.MX1ExpansionLoader.downloadMx1JsonFile(bundle, safeName);
+        this.statusMessage = `Expansión exportada: ${fileName} (${bundle.wavMappings.length} WAV, ${Object.keys(bundle.samples).length} únicos).`;
+        if (this.isOpen) this._preserveScrollRender();
+        return bundle;
+      }
+
+      const rawAssets = customStylePkg ? [] : await this._collectWavAssetsFromRack();
+      const samplePool = {};
+      const wavMappings = [];
+
+      for (const asset of rawAssets) {
+        samplePool[asset.hash] = {
+          hash: asset.hash,
+          name: asset.name,
+          mime: asset.mime || "audio/wav",
+          size: asset.size,
+          base64: arrayBufferToBase64(asset.buffer)
+        };
+        wavMappings.push({
+          channel: asset.channel,
+          note: asset.note,
+          hash: asset.hash,
+          name: asset.name,
+          params: asset.params || { ...DEFAULT_WAV_FX }
+        });
+      }
+
+      let loopAsset = null;
+      if (!customStylePkg && this.loopAudioBuffer) {
+        const wavBlob = this.loopWavBlob || audioBufferToWavBlob(this.loopAudioBuffer);
+        if (wavBlob) {
+          const buf = await wavBlob.arrayBuffer();
+          const hash = await sha256Hex(buf);
+          loopAsset = {
+            hash,
+            name: this.loopName || "loop.wav",
+            mime: wavBlob.type || "audio/wav",
+            size: buf.byteLength,
+            isLooping: Boolean(this.loopBufferSource),
+            base64: arrayBufferToBase64(buf)
+          };
+        }
+      }
+
+      const safeName = String(title).toLowerCase().replace(/[^a-z0-9-_]+/gi, "_") || "mx1_style";
+      const packId = `pack_${safeName}_${Date.now()}`;
+
+      const bundle = {
+        format: MX1_BUNDLE_FORMAT,
+        bundleVersion: 1,
+        exportedAt: new Date().toISOString(),
+        pack: {
+          packId,
+          title,
+          sampleCount: Object.keys(samplePool).length,
+          hasLoop: Boolean(loopAsset)
+        },
+        style: stylePkg,
+        creatorState,
+        wavMappings,
+        samples: samplePool,
+        loopAsset
+      };
+
+      const blob = new Blob([JSON.stringify(bundle)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${safeName}.mx1.json`;
+      a.style.display = "none";
+      document.body.appendChild(a);
+      a.click();
+      const timer = setTimeout(() => {
+        this._downloadTimers.delete(timer);
+        a.remove();
+        URL.revokeObjectURL(url);
+      }, 2000);
+      this._downloadTimers.add(timer);
+
+      this.statusMessage = `Expansión exportada: ${safeName}.mx1.json (${wavMappings.length} WAV, ${Object.keys(samplePool).length} únicos).`;
+      if (this.isOpen) this._preserveScrollRender();
+      return bundle;
+    }
+
+    async installMx1ExpansionFile(file) {
+      if (!file) return false;
+      const t0 = performance.now();
+      try {
+        this.statusMessage = `Instalando expansión ${file.name}...`;
+        if (this.isOpen) this._preserveScrollRender();
+
+        const rawText = await file.text();
+        const parsed = JSON.parse(rawText);
+        if (!parsed || typeof parsed !== "object") throw new Error("Archivo .mx1/.mx1.json inválido.");
+
+        const isBundle = parsed.format === MX1_BUNDLE_FORMAT || (parsed.style && parsed.samples);
+        if (!isBundle) {
+          return this.loadFromUploadedFile(file);
+        }
+
+        if (window.MX1ExpansionLoader?.installBundleToStorageAndRack) {
+          const result = await window.MX1ExpansionLoader.installBundleToStorageAndRack(
+            parsed,
+            file.name,
+            this.audio,
+            async (stylePkg, title) => this.applyImportedStyleSnapshot(stylePkg, title)
+          );
+          if (!result?.ok) return false;
+
+          const cs = parsed.creatorState || {};
+          if (cs.channelFx) this.channelFx = JSON.parse(JSON.stringify(cs.channelFx));
+          if (cs.drumNoteVolumes) this.drumNoteVolumes = { ...this.drumNoteVolumes, ...cs.drumNoteVolumes };
+          if (Array.isArray(cs.mutedChannels)) this.mutedChannels = new Set(cs.mutedChannels.map(Number));
+          if (Array.isArray(cs.soloChannels)) this.soloChannels = new Set(cs.soloChannels.map(Number));
+          this._syncAudioAudibilityAndFx();
+
+          if (parsed.loopAsset?.base64 && this._wakeAudio()?.ctx) {
+            const loopBlob = base64ToBlob(parsed.loopAsset.base64, parsed.loopAsset.mime || "audio/wav");
+            this.loopWavBlob = loopBlob;
+            this.loopName = parsed.loopAsset.name || "loop.wav";
+            this.loopAudioBuffer = await this.audio.ctx.decodeAudioData(await loopBlob.arrayBuffer());
+            if (parsed.loopAsset.isLooping) this._toggleLoopPlayback(true);
+          }
+
+          await this.refreshInstalledPacks();
+          this._persistNow();
+          const elapsedMs = Math.round(performance.now() - t0);
+          this.statusMessage = `Expansión ${file.name} instalada en ${elapsedMs} ms (${result.restoredWav} WAV, FX y loop listos).`;
+          this.onChange();
+          if (this.isOpen) this._preserveScrollRender();
+          return true;
+        }
+
+        const stylePkg = parsed.style || parsed.styleData;
+        if (!stylePkg) throw new Error("El paquete no contiene datos de estilo.");
+
+        const packId = parsed.pack?.packId || `pack_${Date.now()}`;
+        const samples = parsed.samples && typeof parsed.samples === "object" ? parsed.samples : {};
+        const sampleEntries = Object.values(samples);
+
+        for (const smp of sampleEntries) {
+          if (!smp?.hash || !smp?.base64) continue;
+          await idbPut(STORE_MEDIA, {
+            hash: smp.hash,
+            name: smp.name || `${smp.hash}.wav`,
+            mime: smp.mime || "audio/wav",
+            size: smp.size || 0,
+            base64: smp.base64,
+            updatedAt: Date.now()
+          }).catch(() => {});
+        }
+
+        let loopMeta = null;
+        if (parsed.loopAsset?.hash && parsed.loopAsset?.base64) {
+          await idbPut(STORE_MEDIA, {
+            hash: parsed.loopAsset.hash,
+            name: parsed.loopAsset.name || "loop.wav",
+            mime: parsed.loopAsset.mime || "audio/wav",
+            size: parsed.loopAsset.size || 0,
+            base64: parsed.loopAsset.base64,
+            updatedAt: Date.now()
+          }).catch(() => {});
+          loopMeta = {
+            hash: parsed.loopAsset.hash,
+            name: parsed.loopAsset.name || "loop.wav",
+            isLooping: Boolean(parsed.loopAsset.isLooping)
+          };
+        }
+
+        const packRecord = {
+          packId,
+          title: parsed.pack?.title || stylePkg.meta?.styleName || file.name.replace(/(\.mx1)?\.json$/i, ""),
+          fileName: file.name,
+          installedAt: new Date().toLocaleString(),
+          installedAtMs: Date.now(),
+          sampleCount: sampleEntries.length,
+          wavMappingCount: Array.isArray(parsed.wavMappings) ? parsed.wavMappings.length : 0,
+          hasLoop: Boolean(loopMeta),
+          wavMappings: Array.isArray(parsed.wavMappings) ? parsed.wavMappings : [],
+          loopMeta,
+          creatorState: parsed.creatorState || null,
+          styleData: stylePkg
+        };
+        await idbPut(STORE_PACKS, packRecord).catch(() => {});
+
+        const ok = await this.applyImportedStyleSnapshot(stylePkg, packRecord.title);
+        if (!ok) return false;
+
+        const cs = parsed.creatorState || {};
+        if (cs.channelFx) this.channelFx = JSON.parse(JSON.stringify(cs.channelFx));
+        if (cs.drumNoteVolumes) this.drumNoteVolumes = { ...this.drumNoteVolumes, ...cs.drumNoteVolumes };
+        if (Array.isArray(cs.mutedChannels)) this.mutedChannels = new Set(cs.mutedChannels.map(Number));
+        if (Array.isArray(cs.soloChannels)) this.soloChannels = new Set(cs.soloChannels.map(Number));
+        this._syncAudioAudibilityAndFx();
+
+        let restoredWav = 0;
+        const mappings = Array.isArray(parsed.wavMappings) ? parsed.wavMappings : [];
+        for (const map of mappings) {
+          const smp = samples[map.hash] || await idbGet(STORE_MEDIA, map.hash).catch(() => null);
+          if (!smp?.base64 || !this.audio?.wavRack?.loadWavFile) continue;
+          const blob = base64ToBlob(smp.base64, smp.mime || "audio/wav");
+          const wavFile = new File([blob], map.name || smp.name || "sample.wav", { type: smp.mime || "audio/wav" });
+          await this.audio.wavRack.loadWavFile(Number(map.channel), normalizeRackNote(map.note), wavFile);
+          if (map.params && typeof this.audio.wavRack.updateParams === "function") {
+            this.audio.wavRack.updateParams(Number(map.channel), normalizeRackNote(map.note), map.params);
+          }
+          restoredWav++;
+        }
+
+        if (loopMeta && this._wakeAudio()?.ctx) {
+          const loopSmp = parsed.loopAsset?.base64 ? parsed.loopAsset : await idbGet(STORE_MEDIA, loopMeta.hash).catch(() => null);
+          if (loopSmp?.base64) {
+            const loopBlob = base64ToBlob(loopSmp.base64, loopSmp.mime || "audio/wav");
+            this.loopWavBlob = loopBlob;
+            this.loopName = loopMeta.name;
+            this.loopAudioBuffer = await this.audio.ctx.decodeAudioData(await loopBlob.arrayBuffer());
+            if (loopMeta.isLooping) this._toggleLoopPlayback(true);
+          }
+        }
+
+        await this.refreshInstalledPacks();
+        this._persistNow();
+        const elapsedMs = Math.round(performance.now() - t0);
+        this.statusMessage = `Expansión ${file.name} instalada en ${elapsedMs} ms (${restoredWav} WAV, FX y loop listos).`;
+        this.onChange();
+        if (this.isOpen) this._preserveScrollRender();
+        return true;
+      } catch (err) {
+        this.statusMessage = `Error al instalar .mx1: ${err?.message || err}`;
+        if (this.isOpen) this._preserveScrollRender();
+        return false;
+      }
+    }
+
+    async applyImportedStyleSnapshot(data, label = "") {
+      if (!data || !this.sty) return false;
+      let normalized = data;
+      let migratedFrom = null;
+      if (typeof window.validateAndMigrateStyle === "function") {
+        const res = window.validateAndMigrateStyle(data);
+        if (!res.ok || !res.style) {
+          this.statusMessage = res.error || "Estilo inválido.";
+          if (this.isOpen) this._preserveScrollRender();
+          return false;
+        }
+        normalized = res.style;
+        migratedFrom = res.migratedFrom;
+      }
+
+      this.sty.applySnapshot?.(normalized);
+      const mixer = normalized.mixer || {};
+      if (mixer.channelFx) this.channelFx = JSON.parse(JSON.stringify(mixer.channelFx));
+      if (mixer.drumNoteVolumes) this.drumNoteVolumes = { ...this.drumNoteVolumes, ...mixer.drumNoteVolumes };
+      if (Array.isArray(mixer.mutedChannels)) this.mutedChannels = new Set(mixer.mutedChannels.map(Number));
+      if (Array.isArray(mixer.soloChannels)) this.soloChannels = new Set(mixer.soloChannels.map(Number));
+
+      if (this.audio) {
+        this.sty.syncToAudioEngine?.(this.audio);
+        await this.audio.loadStylePackage?.(normalized);
+        this._syncAudioAudibilityAndFx();
+      }
+
+      this.previewChord = this.sty.currentChord || "C";
+      this._persistNow();
+      this.statusMessage = `Estilo cargado${label ? `: ${label}` : ""}${migratedFrom ? ` (migrado de ${migratedFrom})` : ""}.`;
+      this.onChange();
+      if (this.isOpen) this._preserveScrollRender();
+      return true;
+    }
+
+    async loadSavedStyleById(id) {
+      await this.refreshSavedStyles();
+      const item = this.savedStyles.find((s) => s.id === id);
+      return item?.styleData ? this.applyImportedStyleSnapshot(item.styleData, item.label) : false;
+    }
+
+    triggerLoadStyleFile() {
+      let input = document.getElementById("scLoadStyleInput");
+      if (!input) {
+        input = document.createElement("input");
+        input.type = "file";
+        input.id = "scLoadStyleInput";
+        input.accept = ".mx1.json,.mx1,.json,.sty,application/json,*/*";
+        input.className = "sc-file-input-offscreen";
+        document.body.appendChild(input);
+        input.addEventListener("change", async (e) => {
+          const file = e.target.files?.[0];
+          if (file) {
+            if (/\.mx1(\.json)?$/i.test(file.name)) {
+              await this.installMx1ExpansionFile(file);
+            } else {
+              await this.loadFromUploadedFile(file);
+            }
+          }
+          e.target.value = "";
+        });
+      }
+      input.value = "";
+      input.click();
+    }
+
+    async loadFromUploadedFile(file) {
+      if (!file) return false;
+      try {
+        const parsed = JSON.parse(await file.text());
+        if (!parsed || typeof parsed !== "object") throw new Error("JSON inválido.");
+        if (parsed.format === MX1_BUNDLE_FORMAT || (parsed.style && parsed.samples)) {
+          return this.installMx1ExpansionFile(file);
+        }
+        const stylePayload = parsed.styleData && typeof parsed.styleData === "object" ? parsed.styleData : parsed;
+        return this.applyImportedStyleSnapshot(stylePayload, parsed.label || parsed.meta?.styleName || parsed.styleName || file.name);
+      } catch (err) {
+        this.statusMessage = `Error al cargar archivo: ${err?.message || err}`;
+        if (this.isOpen) this._preserveScrollRender();
+        return false;
+      }
+    }
+
+    _downloadJson(rawTitle, ext, payload, statusPrefix) {
+      this._persistNow();
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      const safeName = String(rawTitle || "mx1_style").toLowerCase().replace(/[^a-z0-9-_]+/gi, "_");
+      a.href = url;
+      a.download = `${safeName}.${ext}`;
+      a.style.display = "none";
+      document.body.appendChild(a);
+      a.click();
+      const timer = setTimeout(() => {
+        this._downloadTimers.delete(timer);
+        a.remove();
+        URL.revokeObjectURL(url);
+      }, 1500);
+      this._downloadTimers.add(timer);
+      this.statusMessage = `${statusPrefix} (${safeName}.${ext}).`;
+      if (this.isOpen) this._preserveScrollRender();
+    }
+
+    async saveStyleBackup(label = "") {
+      if (!this.sty) return;
+      this._persistNow();
+      const nowMs = Date.now();
+      const pkg = this.exportStylePackage();
+      const record = {
+        id: `mx1_style_${nowMs}`,
+        label: label || `${pkg.meta.styleName} (${pkg.meta.tempo} BPM)`,
+        savedAt: new Date(nowMs).toLocaleString(),
+        createdAt: nowMs,
+        styleData: pkg
+      };
+      const savedIdb = await idbPut(STORE_BACKUPS, record).then(() => true).catch(() => false);
+      await this.refreshSavedStyles();
+      this.statusMessage = savedIdb ? `Guardado: ${record.label}` : "Error al guardar en navegador.";
+      this.onChange();
+      if (this.isOpen) this._preserveScrollRender();
+    }
+
+    open() {
+      this.isOpen = true;
+      this._wakeAudio();
+      this._syncAudioAudibilityAndFx();
+      this.sty?.setCreatorFullScreen?.(true);
+      const overlay = this._getOverlay();
+      overlay.hidden = false;
+      overlay.classList.add("open");
+      overlay.style.touchAction = "manipulation";
+      document.documentElement.classList.add("sc-modal-open");
+      document.body.classList.add("sc-modal-open");
+      window.addEventListener("keydown", this._boundKeyDown);
+      Promise.all([this.refreshSavedStyles(), this.refreshInstalledPacks()])
+        .then(() => { if (this.isOpen) this._preserveScrollRender(); })
+        .catch(() => {});
+      this.render();
+    }
+
+    close() {
+      this._persistNow();
+      this.isOpen = false;
+      this.isRecordingLive = false;
+      this.pressedKbdNotes.clear();
+      this.activeChordKeys.clear();
+      window.removeEventListener("keydown", this._boundKeyDown);
+      this._downloadTimers.forEach((timer) => clearTimeout(timer));
+      this._downloadTimers.clear();
+      this.sty?.setCreatorFullScreen?.(false);
+
+      document.documentElement.classList.remove("sc-modal-open");
+      document.body.classList.remove("sc-modal-open");
+
+      const overlay = this._getOverlay();
+      overlay.classList.add("open");
+      overlay.hidden = false;
+      this.renderLibraryView(overlay);
+      this.onChange();
+    }
+
+    async renderLibraryView(overlay = this._getOverlay()) {
+      await Promise.all([this.refreshSavedStyles(), this.refreshInstalledPacks()]).catch(() => {});
+      const items = Array.isArray(this.savedStyles) ? this.savedStyles : [];
+      const packs = Array.isArray(this.installedPacks) ? this.installedPacks : [];
+
+      overlay.innerHTML = `
+        <div class="sc-window" role="dialog" aria-label="Estilos y expansiones MX1">
+          <header class="sc-header">
+            <div class="sc-title-group">
+              <span class="sc-badge is-mx1">MX1 • EXPANSIONES .MX1.JSON</span>
+              <span class="sc-status-text">${packs.length} pack(s) • ${items.length} respaldo(s)</span>
+            </div>
+            <div class="sc-header-actions">
+              <button type="button" class="sc-btn is-primary" data-lib-action="open-creator">✎ Editor</button>
+              <button type="button" class="sc-btn" data-lib-action="new-style">✚ Nuevo</button>
+              <button type="button" class="sc-btn is-mx1" data-lib-action="load-mx1">⬆ Instalar .MX1.JSON</button>
+              <button type="button" class="sc-btn" data-lib-action="load-file">📂 Cargar .STY.JSON</button>
+              <button type="button" class="sc-btn" data-lib-action="hide-overlay">Ocultar lista</button>
+            </div>
+          </header>
+          <div class="sc-grid-panel" style="overflow-y:auto;">
+            <div class="sc-panel-title">EXPANSIONES .MX1.JSON INSTALADAS</div>
+            ${packs.length ? packs.map((p) => `
+              <div class="sc-voice-box">
+                <div class="sc-panel-header-row">
+                  <div>
+                    <strong>${this._esc(p.title || p.fileName)}</strong>
+                    <div class="sc-sample-status">${this._esc(p.installedAt || "")} • ${p.sampleCount || 0} WAV únicos • ${p.hasLoop ? "Con loop" : "Sin loop"}</div>
+                  </div>
+                  <div class="sc-row-gap">
+                    <button type="button" class="sc-btn sc-small is-mx1" data-lib-action="install-pack" data-pack-id="${this._esc(p.packId)}">Montar Pack</button>
+                    <button type="button" class="sc-btn sc-small" data-lib-action="export-pack" data-pack-id="${this._esc(p.packId)}">⬇ .MX1.JSON</button>
+                    <button type="button" class="sc-btn sc-small is-danger" data-lib-action="delete-pack" data-pack-id="${this._esc(p.packId)}">🗑</button>
+                  </div>
+                </div>
+              </div>
+            `).join("") : `<div class="sc-sample-status">Sin expansiones .MX1.JSON instaladas aún.</div>`}
+
+            <div class="sc-panel-title" style="margin-top:8px;">RESPALDOS DE ESTILO</div>
+            ${items.length ? items.map((item) => `
+              <div class="sc-voice-box">
+                <div class="sc-panel-header-row">
+                  <div>
+                    <strong>${this._esc(item.label || item.styleData?.meta?.styleName || "Estilo MX1")}</strong>
+                    <div class="sc-sample-status">${this._esc(item.savedAt || "")} • ${this._esc(item.styleData?.format || "mx1-style-v1")}</div>
+                  </div>
+                  <div class="sc-row-gap">
+                    <button type="button" class="sc-btn sc-small is-primary" data-lib-action="load-id" data-id="${this._esc(item.id)}">Cargar y editar</button>
+                    <button type="button" class="sc-btn sc-small" data-lib-action="export-id" data-id="${this._esc(item.id)}">⬇ .STY.JSON</button>
+                    <button type="button" class="sc-btn sc-small is-danger" data-lib-action="delete-id" data-id="${this._esc(item.id)}">🗑</button>
+                  </div>
+                </div>
+              </div>
+            `).join("") : `
+              <div class="sc-voice-box">
+                <div class="sc-sample-status">Aún no hay estilos guardados. Usa <strong>💾 Guardar</strong> o <strong>⬇ .MX1.JSON</strong> dentro del editor.</div>
+              </div>
+            `}
+          </div>
+        </div>
+      `;
+
+      overlay.querySelectorAll("[data-lib-action]").forEach((btn) => {
+        btn.addEventListener("click", async (e) => {
+          e.preventDefault();
+          const action = btn.getAttribute("data-lib-action");
+          const id = btn.getAttribute("data-id");
+          const packId = btn.getAttribute("data-pack-id");
+
+          if (action === "open-creator") {
+            this.open();
+          } else if (action === "new-style") {
+            this.createNewBlankStyle();
+            this.open();
+          } else if (action === "load-mx1") {
+            this.triggerLoadStyleFile();
+          } else if (action === "load-file") {
+            this.triggerLoadStyleFile();
+          } else if (action === "hide-overlay") {
+            overlay.classList.remove("open");
+            overlay.hidden = true;
+            overlay.innerHTML = "";
+          } else if (action === "install-pack" && packId) {
+            const pack = this.installedPacks.find((p) => p.packId === packId);
+            if (pack?.styleData) {
+              const ok = await this.applyImportedStyleSnapshot(pack.styleData, pack.title);
+              if (ok) this.open();
+            }
+          } else if (action === "export-pack" && packId) {
+            const pack = this.installedPacks.find((p) => p.packId === packId);
+            if (pack?.styleData) {
+              await this.exportMx1ExpansionFile(pack.styleData, pack.title);
+            }
+          } else if (action === "delete-pack" && packId) {
+            await this.deleteInstalledPack(packId);
+            this.renderLibraryView(overlay);
+          } else if (action === "load-id" && id) {
+            const ok = await this.loadSavedStyleById(id);
+            if (ok) this.open();
+          } else if (action === "export-id" && id) {
+            const item = this.savedStyles.find((s) => s.id === id);
+            if (item?.styleData) {
+              const name = item.styleData.meta?.styleName || item.label || "mx1_style";
+              this._downloadJson(name, "sty.json", item.styleData, "Estilo MX1 exportado");
+            }
+          } else if (action === "delete-id" && id) {
+            await this.deleteSavedStyle(id);
+            this.renderLibraryView(overlay);
+          }
+        });
+      });
+    }
+
+    _handleKeyDown(e) {
+      if (this.isOpen && e.key === "Escape") {
+        e.preventDefault();
+        this.close();
+      }
+    }
+
+    _getOverlay() {
+      let overlay = document.getElementById("styleCreatorOverlay");
+      if (!overlay) {
+        overlay = document.createElement("div");
+        overlay.id = "styleCreatorOverlay";
+        overlay.className = "sc-fullscreen-overlay";
+        document.body.appendChild(overlay);
+      }
+      return overlay;
+    }
+
+    setActiveStep(stepIdx) {
+      this.activeStep = typeof stepIdx === "number" ? stepIdx : -1;
+      if (!this.isOpen) return;
+      this._getOverlay().querySelectorAll("[data-step-idx]").forEach((el) => {
+        el.classList.toggle("is-playhead", Number(el.getAttribute("data-step-idx")) === this.activeStep);
+      });
+    }
+
+    async _loadLoopFile(file) {
+      const ctx = this._wakeAudio()?.ctx;
+      if (!ctx || !file) return;
+      this.loopWavBlob = file;
+      const arrBuf = await file.arrayBuffer();
+      this.loopAudioBuffer = await ctx.decodeAudioData(arrBuf);
+      this.loopName = file.name;
+      this.statusMessage = `Loop cargado: ${file.name}`;
+      this._toggleLoopPlayback(true);
+    }
+
+    _toggleLoopPlayback(forceStart = false) {
+      if (this.loopBufferSource) {
+        try { this.loopBufferSource.stop(); } catch (_) {}
+        this.loopBufferSource.disconnect();
+        this.loopBufferSource = null;
+        if (!forceStart) {
+          this.statusMessage = "Loop detenido.";
+          this._preserveScrollRender();
+          return;
+        }
+      }
+      const ctx = this._wakeAudio()?.ctx;
+      if (!ctx || !this.loopAudioBuffer) return;
+      const src = ctx.createBufferSource();
+      src.buffer = this.loopAudioBuffer;
+      src.loop = true;
+      src.connect(this.audio?.masterGain || ctx.destination);
+      src.start();
+      this.loopBufferSource = src;
+      this.statusMessage = `Loop reproduciendo: ${this.loopName || "WAV"}`;
+      this._preserveScrollRender();
+    }
+
+    _triggerAcompFromMidi(midiNote) {
+      if (!this.acompKbdEnabled || !this.sty) return;
+      const symbol = this._detectChordFromPressedKeys(midiNote);
+      this._wakeAudio();
+
+      if (this.editAcompEnabled) {
+        const sec = this.sty.currentSection || "MAIN A";
+        const targetChannel = this._isDrumChannel(this.selectedChannel)
+          ? this.selectedChannel
+          : (this.selectedChannel >= 11 && this.selectedChannel <= 16 ? this.selectedChannel : 12);
+        const targetStep = this._quantizeStepIndex(
+          this.activeStep >= 0 ? this.activeStep : (this.selectedStepForInspect?.stepIdx ?? 0)
+        );
+        const noteToEdit = this._isDrumChannel(targetChannel)
+          ? this.selectedDrumPadNote
+          : clampNum(Number(midiNote), 36, 84, 60);
+
+        this.sty.toggleStepNote?.(sec, targetChannel, targetStep, noteToEdit, {
+          vel: this.stepEditVel,
+          gateSteps: this.stepEditGateSteps
+        });
+        this.selectedStepForInspect = { stepIdx: targetStep, note: noteToEdit };
+        this._playChannelPreviewNote(targetChannel, noteToEdit, this.stepEditVel, this.stepEditGateSteps);
+        this._persistNow();
+        this.onChange();
+        if (targetChannel === this.selectedChannel) {
+          this._refreshSingleCellAndInspector(targetStep, noteToEdit);
+        }
+        this.statusMessage = `EDIT ACOMP: ${midiToNoteLabel(noteToEdit, this.useFlats)} en CH${targetChannel} paso ${targetStep + 1}`;
+      }
+
+      if (this.acompEnabled) {
+        this.previewChord = symbol;
+        this.sty.setChord?.(symbol);
+
+        const voicing = typeof this.sty.getChordVoicing === "function"
+          ? this.sty.getChordVoicing(symbol, midiNote + 12, 0)
+          : [midiNote, midiNote + 4, midiNote + 7];
+
+        const bassNote = clampNum(36 + (Number(midiNote) % 12), 28, 55, 36);
+        if (this.isChannelAudible(11)) {
+          this.audio?.triggerChannelNote?.({
+            channel: 11,
+            note: bassNote,
+            velocity: 105,
+            durSec: 0.45,
+            prog: this.sty.channelPrograms?.[11] ?? 33,
+            bus: "accompaniment"
+          });
+        }
+
+        [12, 13, 14].forEach((ch) => {
+          if (!this.isChannelAudible(ch)) return;
+          voicing.slice(0, 3).forEach((n, idx) => {
+            this.audio?.triggerChannelNote?.({
+              channel: ch,
+              note: n,
+              velocity: 82 - idx * 8,
+              durSec: 0.38,
+              prog: this.sty.channelPrograms?.[ch] ?? 0,
+              bus: "accompaniment"
+            });
+          });
+        });
+
+        if (!this.editAcompEnabled) {
+          this.statusMessage = `ACOMP: ${symbol} (tecla ${midiToNoteLabel(midiNote, this.useFlats)})`;
+        }
+      }
+
+      const overlay = this._getOverlay();
+      const statusEl = overlay.querySelector(".sc-status-text");
+      if (statusEl) statusEl.textContent = this.statusMessage;
+      const chordBadge = overlay.querySelector("#scAcompChordBadge");
+      if (chordBadge) chordBadge.textContent = symbol;
+    }
+
+    _getChannelInfo(ch = this.selectedChannel) {
+      return CHANNELS.find((c) => c.ch === Number(ch)) || CHANNELS[0];
+    }
+
+    _getStepsArray(ch = this.selectedChannel, section = null) {
+      if (!this.sty) return [];
+      const sec = section || this.sty.currentSection || "MAIN A";
+      const expectedLen = this._getCurrentSectionBars(sec) * 16;
+      this.sty.patterns = this.sty.patterns || {};
+      this.sty.patterns[sec] = this.sty.patterns[sec] || {};
+      const existing = Array.isArray(this.sty.patterns[sec][ch]) ? this.sty.patterns[sec][ch] : [];
+      if (existing.length < expectedLen) {
+        this.sty.patterns[sec][ch] = existing.concat(Array.from({ length: expectedLen - existing.length }, () => []));
+      }
+      return this.sty.patterns[sec][ch];
+    }
+
+    _findStepEvent(stepsArr, stepIdx, note) {
+      const list = Array.isArray(stepsArr[stepIdx]) ? stepsArr[stepIdx] : [];
+      return list.find((item) => parseEv(item).note === note) || null;
+    }
+
+    _playChannelPreviewNote(ch, rawNote, velocity = 100, gateSteps = 1) {
+      const channel = Number(ch);
+      if (!this.isChannelAudible(channel)) return;
+      const eng = this._wakeAudio();
+      const info = this._getChannelInfo(channel);
+      const note = info.role === "drum"
+        ? Number(rawNote)
+        : clampNum(Number(rawNote) + this.getChannelOctave(channel) * 12, 0, 127, 60);
+
+      const fx = this.getChannelFx(channel);
+      const padMul = info.role === "drum" ? this.getDrumNoteVolume(note) : 1.0;
+      const effVel = clampNum((Number(velocity) || 100) * fx.volume * padMul, 1, 127, 100);
+      const stepSec = 60 / (Number(this.sty?.tempo) || 128) / 4;
+      const durSec = fx.cutTail
+        ? Math.max(0.05, stepSec * 0.45)
+        : Math.max(0.12, (Number(gateSteps) || 1) * stepSec + fx.release * 0.35);
+
+      eng?.triggerChannelNote?.({
+        channel,
+        note,
+        velocity: effVel,
+        durSec,
+        prog: this.sty?.channelPrograms?.[channel] ?? info.defaultProg,
+        bank: this.sty?.channelBanks?.[channel] ?? 0,
+        bus: info.role === "drum" ? "drums" : (channel === 11 ? "accompaniment" : "lead"),
+        preScaledVel: true
+      });
+    }
+
+    _getInspectedData(stepsArr) {
+      if (!this.selectedStepForInspect) return null;
+      const matched = this._findStepEvent(stepsArr, this.selectedStepForInspect.stepIdx, this.selectedStepForInspect.note);
+      return matched ? { stepIdx: this.selectedStepForInspect.stepIdx, ...parseEv(matched) } : null;
+    }
+
+    _renderInspectorHtml(inspected) {
+      if (!inspected) return `<div class="sc-sample-status">Toca una nota activa para editar su vel/gate.</div>`;
+      return `
+        <div class="sc-sample-status">Paso <strong>${inspected.stepIdx + 1}</strong> (${midiToNoteLabel(inspected.note, this.useFlats)} • MIDI ${inspected.note}):</div>
+        <div class="sc-row-gap">
+          <label class="sc-inline-label">Vel <input type="number" id="scInspectedVel" class="sc-input sc-mini" min="1" max="127" value="${inspected.vel}" /></label>
+          <label class="sc-inline-label">Gate <input type="number" id="scInspectedGate" class="sc-input sc-mini" min="0.25" max="16" step="0.25" value="${inspected.gateSteps}" /></label>
+          <label class="sc-inline-label">Off <input type="number" id="scInspectedOffset" class="sc-input sc-mini" min="0" max="0.99" step="0.05" value="${(inspected.offset || 0).toFixed(2)}" /></label>
+        </div>
+      `;
+    }
+
+    _refreshSingleCellAndInspector(stepIdx, note) {
+      const overlay = this._getOverlay();
+      const sec = this.sty?.currentSection || "MAIN A";
+      const stepsArr = this._getStepsArray(this.selectedChannel, sec);
+      const matched = this._findStepEvent(stepsArr, stepIdx, note);
+      const ev = matched ? parseEv(matched) : null;
+      const active = Boolean(ev);
+      const inspected = this._getInspectedData(stepsArr);
+
+      overlay.querySelectorAll(`.sc-step-cell[data-step-idx="${stepIdx}"][data-note="${note}"]`).forEach((cell) => {
+        cell.classList.toggle("is-active", active);
+        cell.classList.toggle("is-inspected", Boolean(inspected && inspected.stepIdx === stepIdx && inspected.note === note));
+        cell.classList.toggle("is-free-offset", Boolean(ev && ev.offset > 0.001));
+        cell.style.transform = ev && ev.offset > 0.001 ? `translateX(${(ev.offset * 100).toFixed(0)}%)` : "";
+        cell.textContent = active ? (ev.gateSteps > 1 ? `●${ev.gateSteps}` : "●") : "";
+      });
+
+      const inspBox = overlay.querySelector("#scInspectorBox");
+      if (inspBox) {
+        inspBox.innerHTML = this._renderInspectorHtml(inspected);
+        this._bindInspectorInputs(overlay, inspected);
+      }
+      const statusEl = overlay.querySelector(".sc-status-text");
+      if (statusEl) statusEl.textContent = this.statusMessage;
+    }
+
+    _renderTwoOctaveKeyboardHtml() {
+      if (!this.acompKbdEnabled) {
+        return `
+          <div class="sc-acomp-kbd-wrap is-collapsed">
+            <button type="button" class="sc-chip sc-kbd-toggle-floating" data-sc-action="toggle-acomp-kbd">
+              Teclado OFF
+            </button>
+          </div>
+        `;
+      }
+
+      const whites = KBD_2OCT_NOTES.filter((k) => !k.isBlack);
+      const blacks = KBD_2OCT_NOTES.filter((k) => k.isBlack);
+      const whiteCount = whites.length;
+
+      const blackPosMap = {
+        49: (0.68 / whiteCount) * 100,
+        51: (1.72 / whiteCount) * 100,
+        54: (3.68 / whiteCount) * 100,
+        56: (4.70 / whiteCount) * 100,
+        58: (5.74 / whiteCount) * 100,
+        61: (7.68 / whiteCount) * 100,
+        63: (8.72 / whiteCount) * 100,
+        66: (10.68 / whiteCount) * 100,
+        68: (11.70 / whiteCount) * 100,
+        70: (12.74 / whiteCount) * 100
+      };
+
+      return `
+        <div class="sc-acomp-kbd-wrap is-open">
+          <div class="sc-acomp-kbd-bar">
+            <div class="sc-row-gap">
+              <span class="sc-panel-title">TECLADO ACOMP (2 OCT)</span>
+              <span class="sc-badge" id="scAcompChordBadge">${this._esc(this.previewChord || "C")}</span>
+              <button type="button" class="sc-chip ${this.acompEnabled ? "is-active" : ""}" data-sc-action="toggle-kbd-acomp">ACOMP</button>
+              <button type="button" class="sc-chip ${this.editAcompEnabled ? "is-active" : ""}" data-sc-action="toggle-edit-acomp">EDIT ACOMP</button>
+              <button type="button" class="sc-chip ${this.acompChordMode === "major" ? "is-active" : ""}" data-sc-action="acomp-mode" data-mode="major">Maj</button>
+              <button type="button" class="sc-chip ${this.acompChordMode === "minor" ? "is-active" : ""}" data-sc-action="acomp-mode" data-mode="minor">m</button>
+              <button type="button" class="sc-chip ${this.acompChordMode === "7" ? "is-active" : ""}" data-sc-action="acomp-mode" data-mode="7">7</button>
+              <button type="button" class="sc-chip ${this.acompChordMode === "m7" ? "is-active" : ""}" data-sc-action="acomp-mode" data-mode="m7">m7</button>
+              <button type="button" class="sc-chip ${this.useFlats ? "is-active" : ""}" data-sc-action="toggle-flats">${this.useFlats ? "b" : "#"}</button>
+              <button type="button" class="sc-btn sc-small" data-sc-action="load-loop">🔁 Loop</button>
+              <button type="button" class="sc-btn sc-small" data-sc-action="toggle-loop-play">${this.loopBufferSource ? "■ Loop" : "▶ Loop"}</button>
+            </div>
+            <button type="button" class="sc-chip is-active" data-sc-action="toggle-acomp-kbd">ON</button>
+          </div>
+          <div class="sc-kbd-2oct" id="scAcompKeyboard">
+            ${whites.map((k) => `
+              <button type="button" class="sc-key-white ${this.pressedKbdNotes.has(k.midi) ? "is-pressed" : ""}" data-kbd-note="${k.midi}">${midiToNoteLabel(k.midi, this.useFlats)}</button>
+            `).join("")}
+            ${blacks.map((k) => `
+              <button type="button" class="sc-key-black ${this.pressedKbdNotes.has(k.midi) ? "is-pressed" : ""}" style="left:${(blackPosMap[k.midi] || 50).toFixed(2)}%" data-kbd-note="${k.midi}">${midiToNoteLabel(k.midi, this.useFlats)}</button>
+            `).join("")}
+          </div>
+        </div>
+      `;
+    }
+
+    render() {
+      if (!this.isOpen) return;
+      const overlay = this._getOverlay();
+      if (!this.sty) {
+        overlay.innerHTML = `<div class="sc-window"><div class="sc-header"><h2>MX1 Style Creator</h2><button type="button" class="sc-btn" data-sc-action="open-library">📁 Archivos .MX1.JSON</button></div></div>`;
+        return;
+      }
+
+      const sec = this.sty.currentSection || "MAIN A";
+      const bars = this._getCurrentSectionBars(sec);
+      const totalSteps = bars * 16;
+      if (this.selectedBar >= bars) this.selectedBar = 0;
+
+      const isPlayingNow = this._isPlayingNow();
+      const chInfo = this._getChannelInfo(this.selectedChannel);
+      const isDrum = chInfo.role === "drum";
+      const stepsArr = this._getStepsArray(this.selectedChannel, sec);
+      const currentProg = this.sty.channelPrograms?.[this.selectedChannel] ?? chInfo.defaultProg;
+      const currentOct = this.getChannelOctave(this.selectedChannel);
+      const rule = this._getChannelRuleSafe(this.selectedChannel);
+      const fx = this.getChannelFx(this.selectedChannel);
+
+      const activePadObj = DRUM_PADS.find((p) => p.note === this.selectedDrumPadNote) || DRUM_PADS[0];
+      const activePadVol = this.getDrumNoteVolume(activePadObj.note);
+      const activePadVolPct = Math.round(activePadVol * 100);
+      const barStart = this.selectedBar * 16;
+      const barEnd = Math.min(totalSteps, barStart + 16);
+
+      const wavNote = isDrum ? activePadObj.note : null;
+      const wavParams = this.audio?.wavRack?.getParams(this.selectedChannel, wavNote) || {
+        ...DEFAULT_WAV_FX,
+        name: "",
+        startPct: 0,
+        endPct: 100
+      };
+
+      const noteRows = isDrum
+        ? DRUM_PADS.map((p) => ({ note: p.note, label: p.label, isBlack: false, isOctaveStart: false, toneSlug: "pad" }))
+        : MELODIC_NOTES.slice().reverse().map((m) => {
+            const semi = ((m.note % 12) + 12) % 12;
+            return {
+              note: m.note,
+              isBlack: BLACK_SEMIS.has(semi),
+              isOctaveStart: semi === 0,
+              toneSlug: NOTE_CLASS_SLUGS[semi] || "c",
+              label: `${midiToNoteLabel(m.note, this.useFlats)} (${m.note})`
+            };
+          });
+
+      const inspected = this._getInspectedData(stepsArr);
+      const isMx1Error = /error al instalar/i.test(this.statusMessage);
+      const isMx1Ok = /instalada en|expansión exportada/i.test(this.statusMessage);
+
+      overlay.innerHTML = `
+        <div class="sc-window" role="dialog" aria-modal="true" aria-label="MX1 Style Creator">
+          <header class="sc-header">
+            <div class="sc-title-group">
+              <span class="sc-badge is-mx1">MX1 • STYLE CREATOR</span>
+              <button type="button" class="sc-btn ${isPlayingNow ? "is-active" : "is-primary"}" data-sc-action="toggle-play">${isPlayingNow ? "■ STOP" : "▶ START"}</button>
+              <button type="button" class="sc-btn" data-sc-action="new-style">✚ New Style</button>
+              <input type="text" id="scStyleNameInput" class="sc-input sc-style-name" value="${this._esc(this.sty.styleName || "New MX1 Style")}" />
+              <label class="sc-inline-label">BPM <input type="number" id="scTempoInput" class="sc-input sc-tempo" min="40" max="280" value="${Number(this.sty.tempo) || 120}" /></label>
+            </div>
+            <div class="sc-header-actions">
+              <button type="button" class="sc-btn ${this.sectionsOpen ? "is-active" : ""}" data-sc-action="toggle-sections">${this.sectionsOpen ? "▴ Secciones" : "▾ Secciones"}</button>
+              <button type="button" class="sc-btn ${this.isRecordingLive ? "is-danger is-active" : ""}" data-sc-action="toggle-rec">${this.isRecordingLive ? "● REC" : "○ REC"}</button>
+              <button type="button" class="sc-btn" data-sc-action="save-backup">💾 Guardar</button>
+              <button type="button" class="sc-btn is-mx1" data-sc-action="load-mx1">⬆ .MX1.JSON</button>
+              <button type="button" class="sc-btn is-mx1" data-sc-action="export-mx1">⬇ .MX1.JSON</button>
+              <button type="button" class="sc-btn is-primary" data-sc-action="export-sty">⬇ .STY.JSON</button>
+              <button type="button" class="sc-btn" data-sc-action="open-library">📁 Packs</button>
+            </div>
+          </header>
+
+          ${this.sectionsOpen ? `
+            <div class="sc-toolbar">
+              <div class="sc-group">
+                ${SECTIONS.map((s) => `<button type="button" class="sc-chip ${s === sec ? "is-active" : ""}" data-sc-action="set-section" data-section="${s}">${s}</button>`).join("")}
+              </div>
+              <div class="sc-group">
+                ${[1, 2, 3, 4, 8].map((b) => `<button type="button" class="sc-chip ${b === bars ? "is-active" : ""}" data-sc-action="set-bars" data-bars="${b}">${b}C</button>`).join("")}
+                <select id="scPreviewChordSelect" class="sc-select">
+                  ${LIVE_PREVIEW_CHORDS.map((c) => `<option value="${c}" ${c === this.previewChord ? "selected" : ""}>${c}</option>`).join("")}
+                </select>
+              </div>
+            </div>
+          ` : ""}
+
+          <div class="sc-body">
+            <aside class="sc-sidebar">
+              <div class="sc-expansion-box ${this.lastExpansionInfo ? "is-installed" : ""}">
+                <div class="sc-panel-header-row">
+                  <span class="sc-panel-title">EXPANSIÓN .MX1.JSON</span>
+                  <span class="sc-badge is-mx1">${this.installedPacks.length} PACK</span>
+                </div>
+                <div class="sc-sample-status">
+                  ${this.lastExpansionInfo
+                    ? `${this._esc(this.lastExpansionInfo.title)} • ${this.lastExpansionInfo.sampleCount || 0} WAV`
+                    : "Sin pack .MX1.JSON instalado aún."}
+                </div>
+              </div>
+
+              <div class="sc-panel-title">CANALES</div>
+              <div class="sc-channel-list">
+                ${CHANNELS.map((c) => {
+                  const cnt = this._countChannelEvents(c.ch, sec);
+                  const isMuted = this.isChannelMuted(c.ch);
+                  const isSolo = this.isChannelSolo(c.ch);
+                  return `
+                    <div class="sc-channel-row ${!this.isChannelAudible(c.ch) ? "is-muted-state" : ""}">
+                      <button type="button" class="sc-channel-item ${c.ch === this.selectedChannel ? "is-active" : ""}" data-sc-action="select-channel" data-ch="${c.ch}">
+                        <span class="sc-ch-name">${c.name.replace("CH", "")}</span>
+                        <span class="sc-ch-meta">${cnt}n</span>
+                      </button>
+                      <button type="button" class="sc-ms-btn sc-mute-btn ${isMuted ? "is-active is-danger" : ""}" data-sc-action="toggle-mute" data-ch="${c.ch}">M</button>
+                      <button type="button" class="sc-ms-btn sc-solo-btn ${isSolo ? "is-active is-primary" : ""}" data-sc-action="toggle-solo" data-ch="${c.ch}">S</button>
+                    </div>
+                  `;
+                }).join("")}
+              </div>
+
+              <div class="sc-panel-header-row">
+                <span class="sc-panel-title">FADERS (${chInfo.name})</span>
+                <button type="button" class="sc-chip ${this.fadersOpen ? "is-active" : ""}" data-sc-action="toggle-faders">${this.fadersOpen ? "▴" : "▾"}</button>
+              </div>
+              <div class="sc-voice-box">
+                <div class="sc-row-gap">
+                  <button type="button" class="sc-btn sc-small" data-sc-action="oct-down">− Oct</button>
+                  <span class="sc-inline-label"><strong>${currentOct >= 0 ? `+${currentOct}` : currentOct}</strong></span>
+                  <button type="button" class="sc-btn sc-small" data-sc-action="oct-up">+ Oct</button>
+                  <button type="button" class="sc-btn sc-small ${fx.cutTail ? "is-danger is-active" : ""}" data-sc-action="toggle-cut-tail">✂ Cola</button>
+                </div>
+                ${this.fadersOpen ? `
+                  <div class="sc-vertical-faders-row">
+                    <label class="sc-v-fader"><span>Vol ${Math.round(fx.volume * 100)}%</span><input type="range" id="scFxVol" class="sc-v-slider" min="0" max="1.5" step="0.02" value="${fx.volume}" /></label>
+                    <label class="sc-v-fader"><span>Atk ${Math.round(fx.attack * 1000)}ms</span><input type="range" id="scFxAttack" class="sc-v-slider" min="0" max="0.4" step="0.005" value="${fx.attack}" /></label>
+                    <label class="sc-v-fader"><span>Rel ${Math.round(fx.release * 1000)}ms</span><input type="range" id="scFxRelease" class="sc-v-slider" min="0.01" max="1.2" step="0.01" value="${fx.release}" /></label>
+                  </div>
+                ` : ""}
+              </div>
+
+              <div class="sc-panel-header-row">
+                <span class="sc-panel-title">WAV / EQ / FX (${isDrum ? activePadObj.label : chInfo.name})</span>
+                <div class="sc-row-gap">
+                  <button type="button" class="sc-chip ${wavParams.enabled ? "is-active" : ""}" data-sc-action="toggle-wav-fx-on">${wavParams.enabled ? "ON" : "OFF"}</button>
+                  <button type="button" class="sc-chip ${this.wavPanelOpen ? "is-active" : ""}" data-sc-action="toggle-wav-panel">${this.wavPanelOpen ? "▴" : "▾"}</button>
+                </div>
+              </div>
+              ${this.wavPanelOpen ? `
+                <div class="sc-voice-box">
+                  <div class="sc-row-gap">
+                    <button type="button" class="sc-btn sc-small is-primary" data-sc-action="load-wav">📂 WAV</button>
+                    <button type="button" class="sc-btn sc-small" data-sc-action="reset-wav-fx">↺ Reset FX/EQ</button>
+                    <button type="button" class="sc-btn sc-small is-danger" data-sc-action="clear-wav">✕</button>
+                  </div>
+                  <div class="sc-sample-status">${this._esc(wavParams.name || "Sin WAV (synth/PCM)")}</div>
+                  <div class="sc-vertical-faders-row">
+                    <label class="sc-v-fader"><span>Ini ${Math.round(wavParams.startPct)}%</span><input type="range" class="sc-v-slider" min="0" max="90" step="1" value="${wavParams.startPct}" data-wav-param="startPct" /></label>
+                    <label class="sc-v-fader"><span>Fin ${Math.round(wavParams.endPct)}%</span><input type="range" class="sc-v-slider" min="10" max="100" step="1" value="${wavParams.endPct}" data-wav-param="endPct" /></label>
+                    <label class="sc-v-fader"><span>Low ${wavParams.eqLow}dB</span><input type="range" class="sc-v-slider" min="-12" max="12" step="1" value="${wavParams.eqLow}" data-wav-param="eqLow" /></label>
+                    <label class="sc-v-fader"><span>Mid ${wavParams.eqMid}dB</span><input type="range" class="sc-v-slider" min="-12" max="12" step="1" value="${wavParams.eqMid}" data-wav-param="eqMid" /></label>
+                    <label class="sc-v-fader"><span>High ${wavParams.eqHigh}dB</span><input type="range" class="sc-v-slider" min="-12" max="12" step="1" value="${wavParams.eqHigh}" data-wav-param="eqHigh" /></label>
+                  </div>
+                  <div class="sc-vertical-faders-row">
+                    <label class="sc-v-fader"><span>Atk ${Math.round((wavParams.attack ?? 0.006) * 1000)}ms</span><input type="range" class="sc-v-slider" min="0" max="0.4" step="0.005" value="${wavParams.attack ?? 0.006}" data-wav-param="attack" /></label>
+                    <label class="sc-v-fader"><span>Rel ${Math.round((wavParams.release ?? 0.14) * 1000)}ms</span><input type="range" class="sc-v-slider" min="0.01" max="1.5" step="0.01" value="${wavParams.release ?? 0.14}" data-wav-param="release" /></label>
+                    <label class="sc-v-fader"><span>Dly ${Math.round((wavParams.delay ?? 0) * 100)}%</span><input type="range" class="sc-v-slider" min="0" max="1" step="0.05" value="${wavParams.delay ?? 0}" data-wav-param="delay" /></label>
+                    <label class="sc-v-fader"><span>Eco ${Math.round((wavParams.echo ?? 0) * 100)}%</span><input type="range" class="sc-v-slider" min="0" max="1" step="0.05" value="${wavParams.echo ?? 0}" data-wav-param="echo" /></label>
+                    <label class="sc-v-fader"><span>Rev ${Math.round((wavParams.reverb ?? 0) * 100)}%</span><input type="range" class="sc-v-slider" min="0" max="1" step="0.05" value="${wavParams.reverb ?? 0}" data-wav-param="reverb" /></label>
+                  </div>
+                  ${this.selectedChannel === 11 ? `
+                    <div class="sc-panel-title">BASS FX</div>
+                    <div class="sc-vertical-faders-row">
+                      <label class="sc-v-fader"><span>Drv ${Math.round(wavParams.bassDrive * 100)}%</span><input type="range" class="sc-v-slider" min="0" max="1" step="0.05" value="${wavParams.bassDrive}" data-wav-param="bassDrive" /></label>
+                      <label class="sc-v-fader"><span>Sub ${wavParams.bassSub}dB</span><input type="range" class="sc-v-slider" min="0" max="12" step="1" value="${wavParams.bassSub}" data-wav-param="bassSub" /></label>
+                      <label class="sc-v-fader"><span>Cmp ${Math.round(wavParams.bassComp * 100)}%</span><input type="range" class="sc-v-slider" min="0" max="1" step="0.05" value="${wavParams.bassComp}" data-wav-param="bassComp" /></label>
+                    </div>
+                  ` : ""}
+                  ${this.selectedChannel === 12 ? `
+                    <div class="sc-panel-title">GUITAR FX</div>
+                    <div class="sc-vertical-faders-row">
+                      <label class="sc-v-fader"><span>Drv ${Math.round(wavParams.gtrDrive * 100)}%</span><input type="range" class="sc-v-slider" min="0" max="1" step="0.05" value="${wavParams.gtrDrive}" data-wav-param="gtrDrive" /></label>
+                      <label class="sc-v-fader"><span>Tone ${wavParams.gtrTone}dB</span><input type="range" class="sc-v-slider" min="-12" max="12" step="1" value="${wavParams.gtrTone}" data-wav-param="gtrTone" /></label>
+                      <label class="sc-v-fader"><span>Chr ${Math.round(wavParams.gtrChorus * 100)}%</span><input type="range" class="sc-v-slider" min="0" max="1" step="0.05" value="${wavParams.gtrChorus}" data-wav-param="gtrChorus" /></label>
+                    </div>
+                  ` : ""}
+                </div>
+              ` : ""}
+
+              ${isDrum ? `
+                <div class="sc-panel-header-row">
+                  <span class="sc-panel-title">MEZCLA BATERÍA</span>
+                  <button type="button" class="sc-chip ${this.drumMixOpen ? "is-active" : ""}" data-sc-action="toggle-drum-mix">${this.drumMixOpen ? "▴" : "▾"}</button>
+                </div>
+                ${this.drumMixOpen ? `
+                  <div class="sc-voice-box">
+                    <div class="sc-vertical-faders-row">
+                      ${DRUM_GROUPS.map((g) => {
+                        const avgVol = g.notes.reduce((acc, n) => acc + this.getDrumNoteVolume(n), 0) / g.notes.length;
+                        return `<label class="sc-v-fader"><span>${g.label.split("/")[0]} ${Math.round(avgVol * 100)}%</span><input type="range" class="sc-v-slider" min="0" max="1.5" step="0.02" value="${avgVol.toFixed(2)}" data-drum-group="${g.id}" /></label>`;
+                      }).join("")}
+                      <label class="sc-v-fader"><span>Pad ${activePadVolPct}%</span><input type="range" id="scDrumSingleVol" class="sc-v-slider" min="0" max="1.5" step="0.02" value="${activePadVol}" /></label>
+                    </div>
+                  </div>
+                ` : ""}
+              ` : ""}
+
+              <div class="sc-panel-title">VOZ BASE / ACCIONES</div>
+              <div class="sc-voice-box">
+                <select id="scVoiceSelect" class="sc-select sc-full">
+                  ${GM_VOICES.map((v) => `<option value="${v.prog}" ${Number(currentProg) === v.prog ? "selected" : ""}>${v.name}</option>`).join("")}
+                </select>
+                <div class="sc-row-gap">
+                  <button type="button" class="sc-btn sc-small" data-sc-action="dup-bar1">Dup C1→Todos</button>
+                  <button type="button" class="sc-btn sc-small" data-sc-action="copy-ch">Copiar</button>
+                  <button type="button" class="sc-btn sc-small" data-sc-action="paste-ch">Pegar</button>
+                  <button type="button" class="sc-btn sc-small is-danger" data-sc-action="clear-bar">Limpiar C${this.selectedBar + 1}</button>
+                </div>
+              </div>
+
+              <div class="sc-panel-title">REGLAS NTR / NTT</div>
+              <div class="sc-voice-box">
+                <div class="sc-row-gap">
+                  <select id="scRuleNtr" class="sc-select">
+                    <option value="root" ${rule.ntr === "root" ? "selected" : ""}>Root</option>
+                    <option value="melody" ${rule.ntr === "melody" ? "selected" : ""}>Melody</option>
+                    <option value="fixed" ${rule.ntr === "fixed" ? "selected" : ""}>Fixed</option>
+                  </select>
+                  <select id="scRuleNtt" class="sc-select">
+                    <option value="chord" ${rule.ntt === "chord" ? "selected" : ""}>Chord</option>
+                    <option value="melody" ${rule.ntt === "melody" ? "selected" : ""}>Melody</option>
+                    <option value="bypass" ${rule.ntt === "bypass" ? "selected" : ""}>Bypass</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="sc-panel-title">STEP EDIT</div>
+              <div class="sc-voice-box">
+                <div class="sc-row-gap">
+                  <label class="sc-inline-label">Vel <input type="number" id="scStepVel" class="sc-input sc-mini" min="1" max="127" value="${this.stepEditVel}" /></label>
+                  <label class="sc-inline-label">Gate <input type="number" id="scStepGate" class="sc-input sc-mini" min="0.25" max="16" step="0.25" value="${this.stepEditGateSteps}" /></label>
+                  <select id="scQuantizeSelect" class="sc-select">
+                    ${QUANTIZE_OPTIONS.map((q) => `<option value="${q.value}" ${String(this.quantizeSteps) === q.value ? "selected" : ""}>${q.label}</option>`).join("")}
+                  </select>
+                </div>
+                <div id="scInspectorBox">${this._renderInspectorHtml(inspected)}</div>
+              </div>
+
+              <div class="sc-panel-title">RESPALDOS LOCALES (${this.savedStyles.length})</div>
+              <div class="sc-voice-box">
+                ${this.savedStyles.slice(0, 4).map((item) => `
+                  <div class="sc-row-gap">
+                    <button type="button" class="sc-btn sc-small sc-full" data-sc-action="load-saved" data-id="${this._esc(item.id)}">${this._esc(item.label)}</button>
+                    <button type="button" class="sc-btn sc-small is-danger" data-sc-action="delete-saved" data-id="${this._esc(item.id)}">🗑</button>
+                  </div>
+                `).join("") || `<div class="sc-sample-status">Sin respaldos guardados.</div>`}
+              </div>
+            </aside>
+
+            <section class="sc-grid-panel">
+              <div class="sc-grid-header">
+                <div class="sc-grid-heading"><strong>${chInfo.name}</strong> — ${sec} (Compás ${this.selectedBar + 1}/${bars}, pasos ${barStart + 1}..${barEnd})</div>
+                <div class="sc-status-text ${isMx1Ok ? "is-mx1-ok" : ""} ${isMx1Error ? "is-mx1-error" : ""}">${this._esc(this.statusMessage)}</div>
+              </div>
+
+              <div class="sc-step-ruler">
+                <div class="sc-note-col-head">Tecla / Pad</div>
+                ${Array.from({ length: 16 }, (_, i) => {
+                  const stepIdx = barStart + i;
+                  return `<div class="sc-ruler-cell ${stepIdx === this.activeStep ? "is-playhead" : ""}" data-step-idx="${stepIdx}">${Math.floor(i / 4) + 1}.${(i % 4) + 1}</div>`;
+                }).join("")}
+              </div>
+
+              <div class="sc-matrix-scroll">
+                ${noteRows.map((row) => `
+                  <div class="sc-matrix-row ${!isDrum ? `${row.isBlack ? "is-black-row" : "is-white-row"} ${row.isOctaveStart ? "is-octave-c" : ""}` : ""}">
+                    <button type="button" class="sc-note-label ${!isDrum ? `${row.isBlack ? "is-black-key" : "is-white-key"} is-tone-${row.toneSlug}` : ""} ${isDrum && row.note === this.selectedDrumPadNote ? "is-selected-pad" : ""}" data-sc-action="preview-note" data-note="${row.note}">${this._esc(row.label)}</button>
+                    ${Array.from({ length: 16 }, (_, i) => {
+                      const stepIdx = barStart + i;
+                      const matched = this._findStepEvent(stepsArr, stepIdx, row.note);
+                      const ev = matched ? parseEv(matched) : null;
+                      const active = Boolean(ev);
+                      const isInspected = inspected && inspected.stepIdx === stepIdx && inspected.note === row.note;
+                      const hasOffset = Boolean(ev && ev.offset > 0.001);
+                      const transformStyle = hasOffset ? ` style="transform:translateX(${(ev.offset * 100).toFixed(0)}%)"` : "";
+                      return `<button type="button" class="sc-step-cell ${active ? "is-active" : ""} ${hasOffset ? "is-free-offset" : ""} ${i % 4 === 0 ? "is-beat" : ""} ${stepIdx === this.activeStep ? "is-playhead" : ""} ${isInspected ? "is-inspected" : ""}"${transformStyle} data-sc-action="toggle-step" data-step-idx="${stepIdx}" data-note="${row.note}">${active ? (ev.gateSteps > 1 ? `●${ev.gateSteps}` : "●") : ""}</button>`;
+                    }).join("")}
+                  </div>
+                `).join("")}
+              </div>
+
+              ${this._renderTwoOctaveKeyboardHtml()}
+            </section>
+          </div>
+        </div>
+      `;
+
+      this._bindEvents(overlay, inspected);
+    }
+
+    _countChannelEvents(ch, sec) {
+      return this._getStepsArray(ch, sec).reduce((sum, step) => sum + (Array.isArray(step) ? step.length : 0), 0);
+    }
+
+    _bindInspectorInputs(overlay, inspected) {
+      if (!inspected) return;
+      const sec = this.sty?.currentSection || "MAIN A";
+      const bindField = (selector, patchFn) => {
+        const el = overlay.querySelector(selector);
+        if (!el) return;
+        el.addEventListener("change", () => {
+          patchFn(el.value);
+          this._persistNow();
+          this.onChange();
+          this._refreshSingleCellAndInspector(inspected.stepIdx, inspected.note);
+        });
+      };
+      bindField("#scInspectedVel", (v) => {
+        this.sty?.updateStepEvent?.(sec, this.selectedChannel, inspected.stepIdx, inspected.note, {
+          vel: clampNum(Math.round(Number(v)), 1, 127, 100)
+        });
+      });
+      bindField("#scInspectedGate", (g) => {
+        this.sty?.updateStepEvent?.(sec, this.selectedChannel, inspected.stepIdx, inspected.note, {
+          gateSteps: clampNum(g, 0.25, 16, 1.45)
+        });
+      });
+      bindField("#scInspectedOffset", (o) => {
+        this._setEventOffset(sec, this.selectedChannel, inspected.stepIdx, inspected.note, clampNum(o, 0, 0.99, 0));
+      });
+    }
+
+    _bindEvents(overlay, inspected) {
+      overlay.querySelectorAll("[data-kbd-note]").forEach((keyEl) => {
+        const midi = Number(keyEl.getAttribute("data-kbd-note"));
+        const press = (e) => {
+          e.preventDefault();
+          if (!this.acompKbdEnabled) return;
+          this.pressedKbdNotes.add(midi);
+          this.activeChordKeys.add(midi);
+          keyEl.classList.add("is-pressed");
+          this._triggerAcompFromMidi(midi);
+        };
+        const release = () => {
+          this.pressedKbdNotes.delete(midi);
+          this.activeChordKeys.delete(midi);
+          keyEl.classList.remove("is-pressed");
+          if (this.activeChordKeys.size > 0 && this.acompKbdEnabled && this.acompEnabled) {
+            const nextMidi = Array.from(this.activeChordKeys)[0];
+            const sym = this._detectChordFromPressedKeys(nextMidi);
+            this.previewChord = sym;
+            this.sty?.setChord?.(sym);
+            const badge = overlay.querySelector("#scAcompChordBadge");
+            if (badge) badge.textContent = sym;
+          }
+        };
+        keyEl.addEventListener("pointerdown", press);
+        keyEl.addEventListener("pointerup", release);
+        keyEl.addEventListener("pointerleave", release);
+        keyEl.addEventListener("pointercancel", release);
+      });
+
+      overlay.querySelectorAll(".sc-step-cell, .sc-note-label").forEach((el) => {
+        if (el.classList.contains("sc-step-cell")) {
+          let dragState = null;
+
+          el.addEventListener("pointerdown", (e) => {
+            if (!this._isFreeQuantizeActive()) return;
+            const stepIdx = Number(el.getAttribute("data-step-idx"));
+            const note = Number(el.getAttribute("data-note"));
+            const sec = this.sty.currentSection || "MAIN A";
+            const matched = this._findStepEvent(this._getStepsArray(this.selectedChannel, sec), stepIdx, note);
+            if (!matched) return;
+
+            e.preventDefault();
+            el.setPointerCapture?.(e.pointerId);
+            const ev = parseEv(matched);
+            dragState = {
+              pointerId: e.pointerId,
+              startX: e.clientX,
+              stepIdx,
+              note,
+              baseOffset: ev.offset || 0,
+              cellWidth: Math.max(18, el.getBoundingClientRect().width || 32),
+              moved: false
+            };
+          });
+
+          el.addEventListener("pointermove", (e) => {
+            if (!dragState || dragState.pointerId !== e.pointerId) return;
+            const dx = e.clientX - dragState.startX;
+            if (Math.abs(dx) > 4) dragState.moved = true;
+            if (!dragState.moved) return;
+            const deltaSteps = dx / dragState.cellWidth;
+            const nextOffset = clampNum(dragState.baseOffset + deltaSteps, 0, 0.99, 0);
+            el.style.transform = `translateX(${(nextOffset * dragState.cellWidth).toFixed(1)}px)`;
+            el.dataset.pendingOffset = String(nextOffset);
+          });
+
+          const finishDrag = (e) => {
+            if (!dragState || dragState.pointerId !== e.pointerId) return;
+            const st = dragState;
+            dragState = null;
+            el.style.transform = "";
+            if (!st.moved) return;
+
+            const sec = this.sty.currentSection || "MAIN A";
+            const nextOffset = clampNum(Number(el.dataset.pendingOffset ?? st.baseOffset), 0, 0.99, 0);
+            delete el.dataset.pendingOffset;
+            this._setEventOffset(sec, this.selectedChannel, st.stepIdx, st.note, nextOffset);
+            this.selectedStepForInspect = { stepIdx: st.stepIdx, note: st.note };
+            this._persistNow();
+            this.onChange();
+            this._refreshSingleCellAndInspector(st.stepIdx, st.note);
+            this.statusMessage = `Offset FREE en paso ${st.stepIdx + 1}: ${nextOffset.toFixed(2)}`;
+            const statusEl = overlay.querySelector(".sc-status-text");
+            if (statusEl) statusEl.textContent = this.statusMessage;
+          };
+
+          el.addEventListener("pointerup", finishDrag);
+          el.addEventListener("pointercancel", finishDrag);
+        }
+
+        el.addEventListener("click", (e) => {
+          if (el.dataset.pendingOffset !== undefined) {
+            e.preventDefault();
+            return;
+          }
+          e.preventDefault();
+          this._wakeAudio();
+          const action = el.getAttribute("data-sc-action");
+          const sec = this.sty.currentSection || "MAIN A";
+          if (action === "toggle-step") {
+            const rawStep = Number(el.getAttribute("data-step-idx"));
+            const stepIdx = this._isFreeQuantizeActive()
+              ? clampNum(rawStep, 0, this._getCurrentSectionBars(sec) * 16 - 1, 0)
+              : this._quantizeStepIndex(rawStep);
+            const note = Number(el.getAttribute("data-note"));
+            if (this._isDrumChannel(this.selectedChannel)) this.selectedDrumPadNote = note;
+            const matched = this._findStepEvent(this._getStepsArray(this.selectedChannel, sec), stepIdx, note);
+            if (matched && this.selectedStepForInspect?.stepIdx === stepIdx && this.selectedStepForInspect?.note === note) {
+              this.sty.toggleStepNote(sec, this.selectedChannel, stepIdx, note);
+              this.selectedStepForInspect = null;
+            } else {
+              if (!matched) {
+                this.sty.toggleStepNote(sec, this.selectedChannel, stepIdx, note, { vel: this.stepEditVel, gateSteps: this.stepEditGateSteps });
+              }
+              this.selectedStepForInspect = { stepIdx, note };
+              this._playChannelPreviewNote(this.selectedChannel, note, this.stepEditVel, this.stepEditGateSteps);
+            }
+            this._persistNow();
+            this.onChange();
+            this._refreshSingleCellAndInspector(stepIdx, note);
+          } else if (action === "preview-note") {
+            const note = Number(el.getAttribute("data-note"));
+            if (this._isDrumChannel(this.selectedChannel)) this.selectedDrumPadNote = note;
+            this._playChannelPreviewNote(this.selectedChannel, note, this.stepEditVel, this.stepEditGateSteps);
+          }
+        });
+      });
+
+      overlay.querySelectorAll("[data-sc-action]:not(.sc-step-cell):not(.sc-note-label)").forEach((btn) => {
+        btn.addEventListener("click", async (e) => {
+          e.preventDefault();
+          this._wakeAudio();
+          const action = btn.getAttribute("data-sc-action");
+          const sec = this.sty.currentSection || "MAIN A";
+          switch (action) {
+            case "open-library":
+            case "close":
+              return this.close();
+            case "toggle-play": return this._handlePlayStopInsideCreator();
+            case "toggle-sections": return this._preserveScrollRender(() => { this.sectionsOpen = !this.sectionsOpen; });
+            case "toggle-faders": return this._preserveScrollRender(() => { this.fadersOpen = !this.fadersOpen; });
+            case "toggle-drum-mix": return this._preserveScrollRender(() => { this.drumMixOpen = !this.drumMixOpen; });
+            case "toggle-wav-panel": return this._preserveScrollRender(() => { this.wavPanelOpen = !this.wavPanelOpen; });
+            case "toggle-wav-fx-on": {
+              const n = this._isDrumChannel(this.selectedChannel) ? this.selectedDrumPadNote : null;
+              const cur = this.audio?.wavRack?.getParams(this.selectedChannel, n);
+              if (cur) this.audio.wavRack.updateParams(this.selectedChannel, n, { enabled: !cur.enabled });
+              return this._preserveScrollRender();
+            }
+            case "toggle-acomp-kbd":
+              this.acompKbdEnabled = !this.acompKbdEnabled;
+              if (!this.acompKbdEnabled) {
+                this.pressedKbdNotes.clear();
+                this.activeChordKeys.clear();
+              }
+              this.statusMessage = this.acompKbdEnabled
+                ? "Teclado ACOMP activado."
+                : "Teclado oculto: área de edición/loop ampliada.";
+              return this._preserveScrollRender();
+            case "toggle-kbd-acomp":
+              this.acompEnabled = !this.acompEnabled;
+              return this._preserveScrollRender();
+            case "toggle-edit-acomp":
+              this.editAcompEnabled = !this.editAcompEnabled;
+              this.statusMessage = this.editAcompEnabled
+                ? "EDIT ACOMP activado: el teclado escribe notas en el estilo."
+                : "EDIT ACOMP desactivado: solo preescucha/acorde.";
+              return this._preserveScrollRender();
+            case "toggle-flats":
+              this.useFlats = !this.useFlats;
+              return this._preserveScrollRender();
+            case "acomp-mode":
+              this.acompChordMode = btn.getAttribute("data-mode") || "major";
+              return this._preserveScrollRender();
+            case "load-loop": {
+              let inp = document.getElementById("scLoopFileInput");
+              if (!inp) {
+                inp = document.createElement("input");
+                inp.type = "file";
+                inp.id = "scLoopFileInput";
+                inp.accept = ".wav,audio/wav,audio/*";
+                inp.className = "sc-file-input-offscreen";
+                document.body.appendChild(inp);
+              }
+              inp.onchange = async (ev) => {
+                const file = ev.target.files?.[0];
+                if (file) await this._loadLoopFile(file);
+                inp.value = "";
+              };
+              inp.click();
+              return;
+            }
+            case "toggle-loop-play":
+              this._toggleLoopPlayback(false);
+              return;
+            case "load-wav": {
+              const n = this._isDrumChannel(this.selectedChannel) ? this.selectedDrumPadNote : null;
+              let inp = document.getElementById("scWavFileInput");
+              if (!inp) {
+                inp = document.createElement("input");
+                inp.type = "file";
+                inp.id = "scWavFileInput";
+                inp.accept = ".wav,audio/wav,audio/*";
+                inp.className = "sc-file-input-offscreen";
+                document.body.appendChild(inp);
+              }
+              inp.onchange = async (ev) => {
+                const file = ev.target.files?.[0];
+                if (file && this.audio?.wavRack) {
+                  await this.audio.wavRack.loadWavFile(this.selectedChannel, n, file);
+                  this.statusMessage = `WAV cargado: ${file.name}`;
+                  this._preserveScrollRender();
+                }
+                inp.value = "";
+              };
+              inp.click();
+              return;
+            }
+            case "reset-wav-fx": {
+              const isDrum = this._isDrumChannel(this.selectedChannel);
+              const n = isDrum ? this.selectedDrumPadNote : null;
+              this.audio?.wavRack?.updateParams(this.selectedChannel, n, { ...DEFAULT_WAV_FX });
+              if (!isDrum) {
+                this.setChannelFx(this.selectedChannel, {
+                  attack: DEFAULT_FX.attack,
+                  release: DEFAULT_FX.release,
+                  cutTail: false,
+                  delay: DEFAULT_FX.delay,
+                  delayTime: DEFAULT_FX.delayTime,
+                  delayFeedback: DEFAULT_FX.delayFeedback,
+                  echo: DEFAULT_FX.echo,
+                  reverb: DEFAULT_FX.reverb
+                }, false);
+              }
+              this.statusMessage = isDrum
+                ? `FX/EQ reseteados en pad ${n}.`
+                : `FX/EQ reseteados en CH${this.selectedChannel}.`;
+              return this._preserveScrollRender();
+            }
+            case "clear-wav": {
+              const n = this._isDrumChannel(this.selectedChannel) ? this.selectedDrumPadNote : null;
+              await this.audio?.wavRack?.clearWav(this.selectedChannel, n);
+              this.statusMessage = "WAV eliminado del canal/pad.";
+              return this._preserveScrollRender();
+            }
+            case "new-style": return this.createNewBlankStyle();
+            case "oct-down": return this.changeChannelOctave(this.selectedChannel, -1);
+            case "oct-up": return this.changeChannelOctave(this.selectedChannel, 1);
+            case "toggle-cut-tail": {
+              const cur = this.getChannelFx(this.selectedChannel);
+              return this._preserveScrollRender(() => this.setChannelFx(this.selectedChannel, { cutTail: !cur.cutTail }, false));
+            }
+            case "toggle-rec": this.isRecordingLive = !this.isRecordingLive; return this._preserveScrollRender();
+            case "save-backup": return this.saveStyleBackup();
+            case "load-mx1": return this.triggerLoadStyleFile();
+            case "export-mx1": return this.exportMx1ExpansionFile();
+            case "load-file": return this.triggerLoadStyleFile();
+            case "export-sty": {
+              const pkg = this.exportStylePackage();
+              return this._downloadJson(pkg.meta.styleName, "sty.json", pkg, "Estilo MX1 exportado");
+            }
+            case "load-saved": return this.loadSavedStyleById(btn.getAttribute("data-id"));
+            case "delete-saved": return this.deleteSavedStyle(btn.getAttribute("data-id"));
+            case "set-section": this.sty.setSection(btn.getAttribute("data-section")); this.selectedBar = 0; return this._preserveScrollRender();
+            case "set-bars": this._setCurrentSectionBars(Number(btn.getAttribute("data-bars")) || 2, sec); this.selectedBar = 0; return this._preserveScrollRender();
+            case "select-channel": this.selectedChannel = Number(btn.getAttribute("data-ch")) || 10; return this._preserveScrollRender();
+            case "toggle-mute": return this.toggleChannelMute(Number(btn.getAttribute("data-ch")));
+            case "toggle-solo": return this.toggleChannelSolo(Number(btn.getAttribute("data-ch")));
+            case "dup-bar1": this.sty.duplicateBar1ToAll?.(sec, this.selectedChannel); return this._preserveScrollRender();
+            case "copy-ch": this.sty.copyChannel?.(sec, this.selectedChannel); return;
+            case "paste-ch": this.sty.pasteChannel?.(sec, this.selectedChannel); return this._preserveScrollRender();
+            case "clear-bar": this.sty.clearChannel?.(sec, this.selectedChannel, this.selectedBar); return this._preserveScrollRender();
+          }
+        });
+      });
+
+      overlay.querySelectorAll("[data-wav-param]").forEach((slider) => {
+        slider.addEventListener("input", () => {
+          const param = slider.getAttribute("data-wav-param");
+          const val = Number(slider.value);
+          const isDrum = this._isDrumChannel(this.selectedChannel);
+          const note = isDrum ? this.selectedDrumPadNote : null;
+
+          this.audio?.wavRack?.updateParams(this.selectedChannel, note, { [param]: val });
+
+          if (!isDrum && TIME_FX_KEYS.has(param)) {
+            this.setChannelFx(this.selectedChannel, { [param]: val }, false);
+          }
+
+          const label = slider.closest(".sc-v-fader")?.querySelector("span");
+          if (label) {
+            if (param === "attack" || param === "release") {
+              label.textContent = `${param === "attack" ? "Atk" : "Rel"} ${Math.round(val * 1000)}ms`;
+            } else if (param === "delay" || param === "echo" || param === "reverb") {
+              const prefix = param === "delay" ? "Dly" : (param === "echo" ? "Eco" : "Rev");
+              label.textContent = `${prefix} ${Math.round(val * 100)}%`;
+            } else if (param === "startPct" || param === "endPct") {
+              label.textContent = `${param === "startPct" ? "Ini" : "Fin"} ${Math.round(val)}%`;
+            } else if (param === "eqLow" || param === "eqMid" || param === "eqHigh") {
+              const prefix = param === "eqLow" ? "Low" : (param === "eqMid" ? "Mid" : "High");
+              label.textContent = `${prefix} ${val}dB`;
+            }
+          }
+        });
+      });
+
+      overlay.querySelector("#scFxVol")?.addEventListener("input", (e) => this.setChannelFx(this.selectedChannel, { volume: Number(e.target.value) }, false));
+      overlay.querySelector("#scFxAttack")?.addEventListener("input", (e) => this.setChannelFx(this.selectedChannel, { attack: Number(e.target.value) }, false));
+      overlay.querySelector("#scFxRelease")?.addEventListener("input", (e) => this.setChannelFx(this.selectedChannel, { release: Number(e.target.value) }, false));
+      overlay.querySelectorAll("[data-drum-group]").forEach((slider) => {
+        slider.addEventListener("input", () => this.setDrumGroupVolume(slider.getAttribute("data-drum-group"), Number(slider.value), false));
+      });
+      overlay.querySelector("#scDrumSingleVol")?.addEventListener("input", (e) => this.setDrumNoteVolume(this.selectedDrumPadNote, Number(e.target.value), false));
+      overlay.querySelector("#scStyleNameInput")?.addEventListener("change", (e) => { this.sty.styleName = e.target.value.trim() || "New MX1 Style"; this._persistNow(); this.onChange(); });
+      overlay.querySelector("#scTempoInput")?.addEventListener("change", (e) => { this.sty.tempo = clampNum(e.target.value, 40, 280, 120); this.audio?.setTempo?.(this.sty.tempo); this._persistNow(); this.onChange(); });
+      overlay.querySelector("#scPreviewChordSelect")?.addEventListener("change", (e) => { this.previewChord = e.target.value; this.sty.setChord?.(this.previewChord); });
+      overlay.querySelector("#scVoiceSelect")?.addEventListener("change", (e) => { const prog = Number(e.target.value) || 0; this.sty.channelPrograms[this.selectedChannel] = prog; this.audio?.setChannelProgram?.(this.selectedChannel, prog, 0); });
+      overlay.querySelector("#scRuleNtr")?.addEventListener("change", (e) => this._setChannelRuleSafe(this.selectedChannel, { ntr: e.target.value }));
+      overlay.querySelector("#scRuleNtt")?.addEventListener("change", (e) => this._setChannelRuleSafe(this.selectedChannel, { ntt: e.target.value }));
+      overlay.querySelector("#scStepVel")?.addEventListener("change", (e) => { this.stepEditVel = clampNum(e.target.value, 1, 127, 100); });
+      overlay.querySelector("#scStepGate")?.addEventListener("change", (e) => { this.stepEditGateSteps = clampNum(e.target.value, 0.25, 16, 1.45); });
+      overlay.querySelector("#scQuantizeSelect")?.addEventListener("change", (e) => { this.quantizeSteps = e.target.value; });
+      this._bindInspectorInputs(overlay, inspected);
+    }
+
+    _esc(str) {
+      return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+  }
+
+  window.StyleCreatorApp = StyleCreatorApp;
+})();
