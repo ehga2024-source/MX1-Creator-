@@ -1,0 +1,8 @@
+{
+  "appId": "com.mx1.stylecreator",
+  "appName": "MX1 Style Creator",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  }
+}
